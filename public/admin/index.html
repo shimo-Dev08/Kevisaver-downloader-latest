@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - KeviSaver</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#ef4444',
+                        'primary-dark': '#dc2626',
+                        'primary-light': '#fca5a5',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * { font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        
+        :root {
+            --bg-primary: #09090b;
+            --bg-secondary: #141417;
+            --bg-card: #141417;
+            --text-primary: #f4f4f5;
+            --text-secondary: #a1a1aa;
+            --border-color: #27272a;
+            --border-hover: #3f3f46;
+            --shadow-color: rgba(0,0,0,0.3);
+            --color-fg-brand: #ef4444;
+            --color-fg-brand-subtle: #f87171;
+            --color-body: #a1a1aa;
+            --color-heading: #f4f4f5;
+        }
+        
+        [data-theme="light"] {
+            --bg-primary: #f8fafc;
+            --bg-secondary: #ffffff;
+            --bg-card: #ffffff;
+            --text-primary: #0f172a;
+            --text-secondary: #64748b;
+            --border-color: #e2e8f0;
+            --border-hover: #cbd5e1;
+            --shadow-color: rgba(0,0,0,0.08);
+            --color-body: #64748b;
+            --color-heading: #0f172a;
+        }
+        
+        body { background: var(--bg-primary); color: var(--text-primary); transition: background 0.3s ease, color 0.3s ease; }
+        
+        .sidebar {
+            background: var(--bg-secondary);
+            border-right: 1px solid var(--border-color);
+            min-height: 100vh;
+            width: 280px;
+            position: fixed;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            overflow-y: auto;
+            transition: transform 0.3s ease, background 0.3s ease;
+            z-index: 50;
+        }
+        .sidebar::-webkit-scrollbar { width: 4px; }
+        .sidebar::-webkit-scrollbar-track { background: var(--bg-secondary); }
+        .sidebar::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 2px; }
+      
+        .sidebar-link {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 20px;
+            color: var(--text-secondary);
+            text-decoration: none;
+            border-radius: 8px;
+            margin: 4px 12px;
+            transition: all 0.2s ease;
+            cursor: pointer;
+            font-weight: 500;
+        }
+        .sidebar-link:hover { background: var(--border-color); color: var(--text-primary); }
+        .sidebar-link.active { background: var(--border-color); color: #ef4444; }
+        .sidebar-link i { width: 20px; text-align: center; }
+        
+        .main-content {
+            margin-left: 280px;
+            min-height: 100vh;
+            padding: 24px;
+            background: var(--bg-primary);
+            transition: background 0.3s ease;
+            padding-bottom: 80px;
+        }
+        
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px 24px;
+            transition: all 0.3s ease;
+        }
+        .stat-card:hover { border-color: #ef4444; transform: translateY(-2px); box-shadow: 0 8px 30px var(--shadow-color); }
+        .stat-icon { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+        
+        .table-wrap {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            overflow: hidden;
+            transition: background 0.3s ease;
+        }
+        .table-wrap table { width: 100%; border-collapse: collapse; }
+        .table-wrap th {
+            background: var(--bg-primary);
+            color: var(--text-secondary);
+            font-weight: 600;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            padding: 14px 18px;
+            text-align: left;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .table-wrap td { padding: 12px 18px; border-bottom: 1px solid var(--border-color); color: var(--text-primary); font-size: 14px; }
+        .table-wrap tr:hover td { background: var(--border-color); }
+        
+        .badge { padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 600; display: inline-block; }
+        .badge-success { background: rgba(16, 185, 129, 0.15); color: #10b981; }
+        .badge-warning { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
+        .badge-danger { background: rgba(239, 68, 68, 0.15); color: #ef4444; }
+        .badge-info { background: rgba(59, 130, 246, 0.15); color: #3b82f6; }
+        .badge-purple { background: rgba(168, 85, 247, 0.15); color: #a855f7; }
+        
+        .btn-primary { background: #ef4444; color: white; padding: 8px 18px; border-radius: 8px; border: none; font-weight: 600; cursor: pointer; transition: all 0.2s ease; font-size: 13px; }
+        .btn-primary:hover { background: #dc2626; transform: scale(1.02); }
+        .btn-secondary { background: var(--border-color); color: var(--text-primary); padding: 8px 18px; border-radius: 8px; border: 1px solid var(--border-hover); font-weight: 600; cursor: pointer; transition: all 0.2s ease; font-size: 13px; }
+        .btn-secondary:hover { background: var(--border-hover); }
+        
+        .mobile-toggle { display: none; position: fixed; top: 16px; left: 16px; z-index: 60; background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-primary); padding: 10px 14px; border-radius: 8px; cursor: pointer; }
+        @media (max-width: 768px) {
+            .sidebar { transform: translateX(-100%); }
+            .sidebar.active { transform: translateX(0); }
+            .main-content { margin-left: 0; padding-top: 70px; padding-bottom: 100px; }
+            .mobile-toggle { display: block; }
+        }
+        
+        .bottom-nav {
+            display: none;
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--bg-secondary);
+            border-top: 1px solid var(--border-color);
+            padding: 8px 0;
+            z-index: 40;
+            justify-content: space-around;
+            align-items: center;
+            transition: background 0.3s ease;
+        }
+        .bottom-nav a { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--text-secondary); text-decoration: none; font-size: 10px; padding: 4px 12px; border-radius: 8px; transition: all 0.2s ease; cursor: pointer; font-weight: 500; }
+        .bottom-nav a i { font-size: 18px; }
+        .bottom-nav a.active { color: #ef4444; }
+        .bottom-nav a:hover { color: var(--text-primary); }
+        @media (max-width: 768px) { .bottom-nav { display: flex; } }
+        
+        .toast-container { position: fixed; top: 20px; right: 20px; z-index: 2000; display: flex; flex-direction: column; gap: 10px; }
+        .toast { padding: 14px 20px; border-radius: 12px; color: white; font-weight: 500; animation: slideIn 0.3s ease; min-width: 250px; max-width: 400px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.05); }
+        .toast-success { background: #10b981; }
+        .toast-error { background: #ef4444; }
+        .toast-warning { background: #f59e0b; }
+        .toast-info { background: #3b82f6; }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        
+        .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; z-index: 1000; }
+        .modal-overlay.active { display: flex; }
+        .modal-content { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; padding: 30px; max-width: 500px; width: 90%; max-height: 90vh; overflow-y: auto; }
+        
+        .input-dark { background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 14px; color: var(--text-primary); width: 100%; transition: border-color 0.2s; font-size: 14px; }
+        .input-dark:focus { outline: none; border-color: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.1); }
+        .input-dark::placeholder { color: var(--text-secondary); }
+        
+        .spinner { display: inline-block; width: 24px; height: 24px; border: 2px solid var(--border-color); border-radius: 50%; border-top-color: #ef4444; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        .progress-bar { background: var(--border-color); border-radius: 100px; overflow: hidden; height: 6px; }
+        .progress-bar-fill { background: linear-gradient(90deg, #ef4444, #dc2626); height: 100%; transition: width 0.8s ease; border-radius: 100px; }
+        
+        .visitor-avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--border-color); display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; color: var(--text-primary); border: 1px solid var(--border-hover); }
+        
+        .page-content { display: none; }
+        .page-content.active { display: block; }
+        
+        .stat-number { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+        
+        .theme-toggle { background: var(--border-color); border: 1px solid var(--border-hover); border-radius: 50%; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text-primary); transition: all 0.3s ease; }
+        .theme-toggle:hover { border-color: #ef4444; transform: rotate(20deg); }
+        
+        .pagination { display: flex; gap: 6px; justify-content: center; align-items: center; padding: 16px; flex-wrap: wrap; }
+        .pagination button { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-primary); cursor: pointer; transition: all 0.2s ease; font-size: 13px; font-weight: 500; }
+        .pagination button:hover { border-color: #ef4444; background: var(--border-color); }
+        .pagination button.active { background: #ef4444; color: white; border-color: #ef4444; }
+        .pagination button:disabled { opacity: 0.4; cursor: not-allowed; }
+        
+        .graph-filter-btn { padding: 4px 14px; border-radius: 6px; border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-secondary); cursor: pointer; transition: all 0.2s ease; font-size: 12px; font-weight: 500; }
+        .graph-filter-btn:hover { border-color: #ef4444; color: var(--text-primary); }
+        .graph-filter-btn.active { background: #ef4444; color: white; border-color: #ef4444; }
+        
+        .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        
+        .apexcharts-tooltip { background: var(--bg-card) !important; border: 1px solid var(--border-color) !important; color: var(--text-primary) !important; }
+        .apexcharts-tooltip-title { background: var(--bg-primary) !important; color: var(--text-secondary) !important; border-bottom: 1px solid var(--border-color) !important; }
+        .apexcharts-tooltip-text-y-value { color: var(--text-primary) !important; }
+        .apexcharts-legend-text { color: var(--text-secondary) !important; }
+        .apexcharts-yaxis-label { fill: var(--text-secondary) !important; }
+        .apexcharts-xaxis-label { fill: var(--text-secondary) !important; }
+        
+        .chart-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; padding: 20px 24px; transition: all 0.3s ease; }
+        .chart-card:hover { border-color: #ef4444; box-shadow: 0 8px 30px var(--shadow-color); }
+    </style>
+</head>
+<body>
+
+    <button class="mobile-toggle" id="mobileToggle"><i class="fas fa-bars"></i></button>
+    <div class="toast-container" id="toastContainer"></div>
+
+    <!-- Sidebar -->
+    <nav class="sidebar" id="sidebar">
+        <div class="p-6 border-b border-[var(--border-color)]">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 bg-[#ef4444] rounded-xl flex items-center justify-center text-white font-bold text-lg">KS</div>
+                    <div>
+                      <h1 class="text-lg font-bold text-[var(--text-primary)]">KeviSaver</h1>
+                        <p class="text-xs text-[var(--text-secondary)]">Admin Panel</p>
+                    </div>
+                </div>
+                <button class="theme-toggle" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="fas fa-moon" id="themeIcon"></i>
+                </button>
+            </div>
+        </div>
+        <div class="py-4">
+            <div class="px-6 py-2 text-xs text-[var(--text-secondary)] uppercase tracking-wider font-semibold">Main</div>
+            <a class="sidebar-link active" data-page="dashboard"><i class="fas fa-th-large"></i> Dashboard</a>
+            <a class="sidebar-link" data-page="visitors"><i class="fas fa-users"></i> Visitors <span class="ml-auto text-xs bg-[#ef4444] text-white px-2 py-0.5 rounded-full" id="visitorBadge">0</span></a>
+            <a class="sidebar-link" data-page="downloads"><i class="fas fa-download"></i> Downloads <span class="ml-auto text-xs bg-[#ef4444] text-white px-2 py-0.5 rounded-full" id="downloadBadge">0</span></a>
+            <a class="sidebar-link" data-page="analytics"><i class="fas fa-chart-bar"></i> Analytics</a>
+                    <a class="sidebar-link" data-page="messages"><i class="fas fa-envelope"></i> Messages <span class="ml-auto text-xs bg-[#ef4444] text-white px-2 py-0.5 rounded-full" id="messageBadge">0</span>
+        </a>
+            
+            <div class="px-6 py-2 mt-4 text-xs text-[var(--text-secondary)] uppercase tracking-wider font-semibold">System</div>
+            <a class="sidebar-link" data-page="settings"><i class="fas fa-cog"></i> Settings</a>
+            <a class="sidebar-link" data-page="logs"><i class="fas fa-file-alt"></i> Activity Logs</a>
+        </div>
+        <div class="absolute bottom-0 left-0 right-0 p-4 border-t border-[var(--border-color)]">
+            <a href="/" class="sidebar-link" target="_blank"><i class="fas fa-external-link-alt"></i> Open Website</a>
+        </div>
+    </nav>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" id="bottomNav">
+        <a class="active" data-page="dashboard"><i class="fas fa-th-large"></i><span>Home</span></a>
+        <a data-page="visitors"><i class="fas fa-users"></i><span>Visitors</span></a>
+        <a data-page="downloads"><i class="fas fa-download"></i><span>Downloads</span></a>
+        <a data-page="analytics"><i class="fas fa-chart-bar"></i><span>Analytics</span></a>
+        <a data-page="messages"> <i class="fas fa-envelope"></i><span>Messages</span>
+</a>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main-content" id="mainContent">
+
+        <!-- DASHBOARD -->
+        <div class="page-content active" id="page-dashboard">
+            <div class="flex flex-wrap justify-between items-center gap-4 mb-6">
+                <div>
+                    <h1 class="text-3xl font-bold text-[var(--text-primary)]">Dashboard</h1>
+                    <p class="text-[var(--text-secondary)] mt-1">Real-time overview of your downloader platform</p>
+                </div>
+                <div class="flex gap-3">
+                    <button onclick="refreshDashboard()" class="btn-secondary"><i class="fas fa-sync-alt mr-2"></i> Refresh</button>
+                    <button onclick="window.location.href='/'" class="btn-primary"><i class="fas fa-external-link-alt mr-2"></i> Open App</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6" id="statsGrid">
+                <div class="stat-card">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-[var(--text-secondary)] text-sm font-medium">Total Visitors</p>
+                            <p class="stat-number text-[var(--text-primary)]" id="totalVisitors">0</p>
+                        </div>
+                        <div class="stat-icon bg-[#ef4444]/10 text-[#ef4444]"><i class="fas fa-user"></i></div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-[var(--text-secondary)] text-sm font-medium">Total Downloads</p>
+                            <p class="stat-number text-[var(--text-primary)]" id="totalDownloads">0</p>
+                        </div>
+                        <div class="stat-icon bg-[#3b82f6]/10 text-[#3b82f6]"><i class="fas fa-download"></i></div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-[var(--text-secondary)] text-sm font-medium">Active Now</p>
+                            <p class="stat-number text-[var(--text-primary)]" id="activeNow">0</p>
+                        </div>
+                        <div class="stat-icon bg-[#f59e0b]/10 text-[#f59e0b]"><i class="fas fa-circle"></i></div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-[var(--text-secondary)] text-sm font-medium">Conversion Rate</p>
+                            <p class="stat-number text-[var(--text-primary)]" id="conversionRate">0%</p>
+                        </div>
+                        <div class="stat-icon bg-[#a855f7]/10 text-[#a855f7]"><i class="fas fa-percent"></i></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                <div class="chart-card">
+                    <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+                        <div><h3 class="text-lg font-bold text-[var(--text-primary)]">Downloads Overview</h3><p class="text-xs text-[var(--text-secondary)]">Last 7 days</p></div>
+                        <div class="flex gap-1" id="downloadGraphFilters">
+                            <button class="graph-filter-btn active" data-period="week" onclick="setGraphFilter('downloads', 'week')">Week</button>
+                            <button class="graph-filter-btn" data-period="month" onclick="setGraphFilter('downloads', 'month')">Month</button>
+                            <button class="graph-filter-btn" data-period="year" onclick="setGraphFilter('downloads', 'year')">Year</button>
+                        </div>
+                    </div>
+                    <div id="downloadsChart"></div>
+                </div>
+                <div class="chart-card">
+                    <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+                        <div><h3 class="text-lg font-bold text-[var(--text-primary)]">Visitors Overview</h3><p class="text-xs text-[var(--text-secondary)]">Last 7 days</p></div>
+                        <div class="flex gap-1" id="visitorGraphFilters">
+                            <button class="graph-filter-btn active" data-period="week" onclick="setGraphFilter('visitors', 'week')">Week</button>
+                            <button class="graph-filter-btn" data-period="month" onclick="setGraphFilter('visitors', 'month')">Month</button>
+                            <button class="graph-filter-btn" data-period="year" onclick="setGraphFilter('visitors', 'year')">Year</button>
+                        </div>
+                    </div>
+                    <div id="visitorsChart"></div>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <div class="flex justify-between items-center p-4 border-b border-[var(--border-color)]">
+                    <h3 class="text-lg font-bold text-[var(--text-primary)]">Recent Activity</h3>
+                    <button onclick="loadRecentActivity()" class="text-sm text-[#ef4444] hover:text-[#dc2626] transition"><i class="fas fa-sync-alt mr-1"></i> Refresh</button>
+                </div>
+                <div class="table-scroll">
+                    <table>
+                        <thead><tr><th>Device</th><th>Location</th><th>Action</th><th>Video</th><th>Status</th><th>Time</th></tr></thead>
+                        <tbody id="recentActivity"><tr><td colspan="6" class="text-center text-[var(--text-secondary)] py-8">Loading activity...</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- VISITORS -->
+        <div class="page-content" id="page-visitors">
+            <h1 class="text-3xl font-bold text-[var(--text-primary)] mb-6">Visitors</h1>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+                <div class="stat-card"><p class="text-[var(--text-secondary)] text-sm">Unique Visitors</p><p class="text-2xl font-bold text-[var(--text-primary)]" id="uniqueVisitors">0</p></div>
+                <div class="stat-card"><p class="text-[var(--text-secondary)] text-sm">Page Views</p><p class="text-2xl font-bold text-[var(--text-primary)]" id="pageViews">0</p></div>
+                <div class="stat-card"><p class="text-[var(--text-secondary)] text-sm">Avg. Session</p><p class="text-2xl font-bold text-[var(--text-primary)]" id="avgSession">0m</p></div>
+            </div>
+            <div class="table-wrap">
+                <div class="flex flex-wrap gap-3 p-4 border-b border-[var(--border-color)]">
+                    <input type="text" placeholder="Search by device or location..." class="input-dark max-w-xs" id="visitorSearch">
+                    <button onclick="searchVisitors()" class="btn-primary"><i class="fas fa-search mr-2"></i> Search</button>
+                </div>
+                <div class="table-scroll">
+                    <table>
+                        <thead><tr><th>Device</th><th>IP Address</th><th>City</th><th>District</th><th>Country</th><th>Downloads</th><th>Last Visit</th></tr></thead>
+                        <tbody id="visitorsTable"><tr><td colspan="7" class="text-center text-[var(--text-secondary)] py-8">No visitors recorded</td></tr></tbody>
+                    </table>
+                </div>
+                <div class="pagination" id="visitorPagination"></div>
+            </div>
+        </div>
+
+        <!-- DOWNLOADS -->
+        <div class="page-content" id="page-downloads">
+            <h1 class="text-3xl font-bold text-[var(--text-primary)] mb-6">Downloads</h1>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
+                <div class="stat-card"><p class="text-[var(--text-secondary)] text-sm">Total</p><p class="text-2xl font-bold text-[var(--text-primary)]" id="dlTotal">0</p></div>
+                <div class="stat-card"><p class="text-[var(--text-secondary)] text-sm">Today</p><p class="text-2xl font-bold text-[var(--text-primary)]" id="dlToday">0</p></div>
+                <div class="stat-card"><p class="text-[var(--text-secondary)] text-sm">This Week</p><p class="text-2xl font-bold text-[var(--text-primary)]" id="dlWeek">0</p></div>
+                <div class="stat-card"><p class="text-[var(--text-secondary)] text-sm">This Month</p><p class="text-2xl font-bold text-[var(--text-primary)]" id="dlMonth">0</p></div>
+            </div>
+            <div class="table-wrap">
+                <div class="flex flex-wrap gap-3 p-4 border-b border-[var(--border-color)]">
+                    <input type="text" placeholder="Search downloads..." class="input-dark max-w-xs" id="downloadSearch">
+                    <select class="input-dark max-w-xs" id="downloadFilter">
+                        <option value="all">All Status</option>
+                        <option value="completed">Completed</option>
+                        <option value="processing">Processing</option>
+                        <option value="failed">Failed</option>
+                    </select>
+                    <button onclick="filterDownloads()" class="btn-primary"><i class="fas fa-filter mr-2"></i> Filter</button>
+                </div>
+                <div class="table-scroll">
+                    <table>
+                        <thead><tr><th>Video</th><th>Format</th><th>Size</th><th>Device</th><th>Location</th><th>Status</th><th>Time</th></tr></thead>
+                        <tbody id="downloadsTable"><tr><td colspan="7" class="text-center text-[var(--text-secondary)] py-8">No downloads recorded</td></tr></tbody>
+                    </table>
+                </div>
+                <div class="pagination" id="downloadPagination"></div>
+            </div>
+        </div>
+
+        <!-- ANALYTICS -->
+        <div class="page-content" id="page-analytics">
+            <h1 class="text-3xl font-bold text-[var(--text-primary)] mb-6">Analytics</h1>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                <div class="stat-card"><h3 class="text-lg font-bold text-[var(--text-primary)] mb-4">Most Downloaded Videos</h3><div id="topVideos"><p class="text-[var(--text-secondary)] text-center py-8">Loading...</p></div></div>
+                <div class="stat-card"><h3 class="text-lg font-bold text-[var(--text-primary)] mb-4">Downloads by Platform</h3><div id="platformStats"><p class="text-[var(--text-secondary)] text-center py-8">Loading...</p></div></div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="stat-card"><h3 class="text-lg font-bold text-[var(--text-primary)] mb-4">Peak Hours</h3><div id="peakHours"><p class="text-[var(--text-secondary)] text-center py-8">Loading...</p></div></div>
+                <div class="stat-card"><h3 class="text-lg font-bold text-[var(--text-primary)] mb-4">Device Breakdown</h3><div id="deviceStats"><p class="text-[var(--text-secondary)] text-center py-8">Loading...</p></div></div>
+            </div>
+        </div>
+
+        <!-- MESSAGES -->
+<div class="page-content" id="page-messages">
+    <div class="flex flex-wrap justify-between items-center gap-4 mb-6">
+        <div>
+            <h1 class="text-3xl font-bold text-[var(--text-primary)]">📬 Messages</h1>
+            <p class="text-[var(--text-secondary)] mt-1">View and manage all contact form submissions</p>
+        </div>
+        <div class="flex gap-3">
+            <button onclick="loadMessages()" class="btn-secondary">
+                <i class="fas fa-sync-alt mr-2"></i> Refresh
+            </button>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <div class="stat-card">
+            <p class="text-[var(--text-secondary)] text-sm">Total Messages</p>
+            <p class="text-2xl font-bold text-[var(--text-primary)]" id="totalMessages">0</p>
+        </div>
+        <div class="stat-card">
+            <p class="text-[var(--text-secondary)] text-sm">Unread</p>
+            <p class="text-2xl font-bold text-[#ef4444]" id="unreadMessages">0</p>
+        </div>
+        <div class="stat-card">
+            <p class="text-[var(--text-secondary)] text-sm">Replied</p>
+            <p class="text-2xl font-bold text-[#10b981]" id="repliedMessages">0</p>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <div class="flex flex-wrap gap-3 p-4 border-b border-[var(--border-color)]">
+            <select class="input-dark max-w-xs" id="messageFilter" onchange="loadMessages()">
+                <option value="all">All Messages</option>
+                <option value="unread">Unread</option>
+                <option value="read">Read</option>
+                <option value="replied">Replied</option>
+            </select>
+            <button onclick="loadMessages()" class="btn-primary">
+                <i class="fas fa-filter mr-2"></i> Filter
+            </button>
+        </div>
+        <div class="table-scroll">
+            <table>
+                <thead>
+                    <tr>
+                        <th>From</th>
+                        <th>Email</th>
+                        <th>Subject</th>
+                        <th>Status</th>
+                        <th>Device</th>
+                        <th>Received</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="messagesTable">
+                    <tr><td colspan="7" class="text-center text-[var(--text-secondary)] py-8">Loading messages...</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="pagination" id="messagePagination"></div>
+    </div>
+</div>
+
+        <!-- SETTINGS -->
+        <div class="page-content" id="page-settings">
+            <h1 class="text-3xl font-bold text-[var(--text-primary)] mb-6">Settings</h1>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="stat-card">
+                    <h3 class="text-lg font-bold text-[var(--text-primary)] mb-4">Download Settings</h3>
+                    <div class="space-y-4">
+                        <div><label class="text-[var(--text-secondary)] text-sm font-medium block mb-1">Max Concurrent Downloads</label><input type="number" class="input-dark" id="maxConcurrent" value="3" min="1" max="10"></div>
+                        <div><label class="text-[var(--text-secondary)] text-sm font-medium block mb-1">Download Timeout (seconds)</label><input type="number" class="input-dark" id="downloadTimeout" value="300" min="60" max="600"></div>
+                        <div><label class="text-[var(--text-secondary)] text-sm font-medium block mb-1">Max File Size (MB)</label><input type="number" class="input-dark" id="maxFileSize" value="1024" min="100" max="4096"></div>
+                        <button onclick="saveSettings()" class="btn-primary w-full"><i class="fas fa-save mr-2"></i> Save Settings</button>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <h3 class="text-lg font-bold text-[var(--text-primary)] mb-4">Cache Settings</h3>
+                    <div class="space-y-4">
+                        <div><label class="text-[var(--text-secondary)] text-sm font-medium block mb-1">Search Cache TTL (seconds)</label><input type="number" class="input-dark" id="searchCacheTTL" value="600"></div>
+                        <div><label class="text-[var(--text-secondary)] text-sm font-medium block mb-1">Info Cache TTL (seconds)</label><input type="number" class="input-dark" id="infoCacheTTL" value="900"></div>
+                        <div><label class="text-[var(--text-secondary)] text-sm font-medium block mb-1">Suggestions Cache TTL (seconds)</label><input type="number" class="input-dark" id="suggestCacheTTL" value="3600"></div>
+                        <button onclick="clearAllCache()" class="btn-secondary w-full"><i class="fas fa-trash mr-2"></i> Clear All Cache</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- LOGS -->
+        <div class="page-content" id="page-logs">
+            <h1 class="text-3xl font-bold text-[var(--text-primary)] mb-6">Activity Logs</h1>
+            <div class="table-wrap">
+                <div class="flex flex-wrap gap-3 p-4 border-b border-[var(--border-color)]">
+                    <select class="input-dark max-w-xs" id="logLevel">
+                        <option value="all">All Levels</option>
+                        <option value="info">Info</option>
+                        <option value="warning">Warning</option>
+                        <option value="error">Error</option>
+                    </select>
+                    <button onclick="loadLogs()" class="btn-primary"><i class="fas fa-sync-alt mr-2"></i> Refresh</button>
+                    <button onclick="clearLogs()" class="btn-secondary"><i class="fas fa-trash mr-2"></i> Clear Logs</button>
+                </div>
+                <div class="table-scroll max-h-96 overflow-y-auto">
+                    <table>
+                        <thead><tr><th>Time</th><th>Level</th><th>Message</th></tr></thead>
+                        <tbody id="logsTable"><tr><td colspan="3" class="text-center text-[var(--text-secondary)] py-8">No logs available</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Modal -->
+    <div class="modal-overlay" id="modal">
+        <div class="modal-content">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold text-[var(--text-primary)]" id="modalTitle">Modal</h3>
+                <button onclick="closeModal()" class="text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-2xl">&times;</button>
+            </div>
+            <div id="modalBody"></div>
+        </div>
+    </div>
+
+    <!-- External JavaScript -->
+    <script src="/admin/js/dashboard.js"></script>
+</body>
+</html>

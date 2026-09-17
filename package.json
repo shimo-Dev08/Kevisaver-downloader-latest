@@ -1,21 +1,21 @@
 {
-  "name": "savetubenow",
+  "name": "kevisaver",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "KeviSaver - Advanced video downloader with yt-dlp and MySQL tracking",
+  "main": "server.js",
   "scripts": {
-    "test": "node server.js",
+    "start": "node server.js",
     "dev": "nodemon server.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
   "dependencies": {
     "cors": "^2.8.6",
+    "dotenv": "^16.3.1",
     "express": "^5.2.1",
+    "geoip-lite": "^1.4.10",
     "helmet": "^8.2.0",
+    "mysql2": "^3.9.0",
     "node-cache": "^5.1.2",
-    "nodemon": "^3.1.14"
+    "nodemon": "^3.1.14",
+    "useragent": "^2.3.0"
   }
 }
