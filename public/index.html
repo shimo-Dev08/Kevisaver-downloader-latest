@@ -3,24 +3,446 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-   
     <title>KeviSaver - Free Video Downloader</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='ksgrad' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ef4444'/%3E%3Cstop offset='100%25' stop-color='%23dc2626'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23ksgrad)'/%3E%3Cpath d='M32 16v21m0 0-8.5-8.5M32 37l8.5-8.5' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Cpath d='M18 42v3a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3v-3' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+
     <meta name="description" content="Download high-quality videos from YouTube, Facebook, Instagram and more instantly.">
-    
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/css/style.css">
-    
-    <!-- SweetAlert2 - For beautiful download notifications -->
+
+    <!-- SweetAlert2 -->
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <style>
+    /* Suggestions dropdown */
+    .suggestions-dropdown {
+        position: absolute !important;
+        top: calc(100% + 8px) !important;
+        left: 0 !important;
+        right: 0 !important;
+        background: #1e1e2e !important;
+        border: 1px solid #3f3f46 !important;
+        border-radius: 12px !important;
+        max-height: 280px !important;
+        overflow-y: auto !important;
+        z-index: 9999 !important;
+        display: none !important;
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3) !important;
+    }
+    .suggestions-dropdown.active { display: block !important; }
+    .suggestion-item {
+        padding: 12px 16px !important;
+        cursor: pointer !important;
+        color: #f4f4f5 !important;
+        text-align: left !important;
+        font-size: 0.9rem !important;
+        font-weight: 500 !important;
+        transition: background-color 0.2s ease !important;
+        border-bottom: 1px solid #27272a !important;
+    }
+    .suggestion-item:last-child { border-bottom: none !important; }
+    .suggestion-item:hover { background-color: #27272a !important; color: #ef4444 !important; }
+    .search-box-wrapper { position: relative !important; }
+
+    /* Search box design */
+    .search-box-wrapper .input-group {
+        display: flex !important;
+        align-items: center !important;
+        gap: 10px !important;
+        background: linear-gradient(135deg, #1a1a23 0%, #141417 100%) !important;
+        border: 1px solid #2e2e38 !important;
+        border-radius: 16px !important;
+        padding: 8px 10px 8px 16px !important;
+        transition: border-color 0.25s ease, box-shadow 0.25s ease !important;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.25) !important;
+    }
+    .search-box-wrapper .input-group:focus-within {
+        border-color: #ef4444 !important;
+        box-shadow: 0 0 0 4px rgba(239,68,68,0.12), 0 8px 30px rgba(0,0,0,0.35) !important;
+    }
+    .search-box-wrapper .input-icon-prefix {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        color: #71717a !important;
+        font-size: 1.1rem !important;
+        flex-shrink: 0 !important;
+    }
+    .search-box-wrapper .input-icon-prefix svg {
+        width: 20px !important;
+        height: 20px !important;
+    }
+    .search-box-wrapper #video-url {
+        flex: 1 !important;
+        background: transparent !important;
+        border: none !important;
+        outline: none !important;
+        color: #f4f4f5 !important;
+        font-size: 0.98rem !important;
+        font-weight: 500 !important;
+        padding: 10px 4px !important;
+        min-width: 0 !important;
+    }
+    .search-box-wrapper #video-url::placeholder {
+        color: #71717a !important;
+        font-weight: 400 !important;
+    }
+    .search-box-wrapper .btn-primary {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%) !important;
+        color: #fff !important;
+        border: none !important;
+        border-radius: 12px !important;
+        padding: 11px 18px !important;
+        font-size: 0.92rem !important;
+        font-weight: 600 !important;
+        cursor: pointer !important;
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+        transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease !important;
+        box-shadow: 0 4px 14px rgba(239,68,68,0.3) !important;
+    }
+    .search-box-wrapper .btn-primary:hover {
+        transform: translateY(-1px) !important;
+        filter: brightness(1.05) !important;
+        box-shadow: 0 6px 20px rgba(239,68,68,0.45) !important;
+    }
+    .search-box-wrapper .btn-primary:active { transform: translateY(0) !important; }
+    .search-box-wrapper .btn-primary svg { width: 16px !important; height: 16px !important; }
+
+    @media (max-width: 560px) {
+        .search-box-wrapper .input-group { padding: 6px 6px 6px 12px !important; }
+        .search-box-wrapper .btn-primary span { display: none !important; }
+        .search-box-wrapper .btn-primary { padding: 11px 12px !important; }
+        .search-box-wrapper #video-url { font-size: 0.9rem !important; }
+    }
+
+    /* Compact video cards */
+    .video-square-card {
+        background: #141417 !important;
+        border: 1px solid #27272a !important;
+        border-radius: 12px !important;
+        overflow: hidden !important;
+        cursor: pointer !important;
+        transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
+        display: flex !important;
+        flex-direction: column !important;
+        padding: 0 !important;
+    }
+    .video-square-card:hover {
+        border-color: #ef4444 !important;
+        transform: translateY(-2px) !important;
+        box-shadow: 0 8px 22px rgba(0,0,0,0.4) !important;
+    }
+    .card-thumb-wrap {
+        position: relative !important;
+        aspect-ratio: 16 / 9 !important;
+        overflow: hidden !important;
+        background: #1e1e2e !important;
+    }
+    .card-video-img {
+        width: 100% !important;
+        height: 100% !important;
+        object-fit: cover !important;
+        display: block !important;
+    }
+    .card-duration-badge {
+        position: absolute !important;
+        bottom: 6px !important;
+        right: 6px !important;
+        background: rgba(0,0,0,0.85) !important;
+        color: #fff !important;
+        padding: 2px 7px !important;
+        border-radius: 5px !important;
+        font-size: 0.7rem !important;
+        font-weight: 600 !important;
+        letter-spacing: 0.3px !important;
+    }
+    .card-rank-badge {
+        position: absolute !important;
+        top: 6px !important;
+        left: 6px !important;
+        background: rgba(239, 68, 68, 0.92) !important;
+        color: #fff !important;
+        padding: 2px 7px !important;
+        font-size: 0.68rem !important;
+        font-weight: 700 !important;
+        border-radius: 5px !important;
+        backdrop-filter: blur(4px) !important;
+    }
+    .card-body-content {
+        display: flex !important;
+        align-items: flex-start !important;
+        gap: 8px !important;
+        padding: 8px 10px 6px 10px !important;
+        flex: 1 !important;
+    }
+    .card-channel-img {
+        width: 26px !important;
+        height: 26px !important;
+        border-radius: 50% !important;
+        object-fit: cover !important;
+        flex-shrink: 0 !important;
+        border: 1px solid #2e2e38 !important;
+    }
+    .card-text-details { min-width: 0 !important; flex: 1 !important; }
+    .card-video-title {
+        font-size: 0.82rem !important;
+        font-weight: 600 !important;
+        color: #f4f4f5 !important;
+        margin: 0 0 2px 0 !important;
+        line-height: 1.25 !important;
+        display: -webkit-box !important;
+        -webkit-line-clamp: 2 !important;
+        -webkit-box-orient: vertical !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+    .card-video-author {
+        font-size: 0.72rem !important;
+        color: #a1a1aa !important;
+        margin: 0 !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+    .btn-card-action {
+        margin: 0 10px 10px 10px !important;
+        background: #ef4444 !important;
+        color: #fff !important;
+        border: none !important;
+        border-radius: 8px !important;
+        padding: 7px 10px !important;
+        font-size: 0.76rem !important;
+        font-weight: 600 !important;
+        cursor: pointer !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 6px !important;
+        transition: background 0.15s ease, transform 0.15s ease !important;
+    }
+    .btn-card-action:hover { background: #dc2626 !important; transform: translateY(-1px) !important; }
+
+    /* Compact results grid */
+    .results-grid {
+        display: grid !important;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)) !important;
+        gap: 12px !important;
+        margin-top: 14px !important;
+    }
+    @media (max-width: 640px) {
+        .results-grid {
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+            gap: 10px !important;
+        }
+        .card-video-title { font-size: 0.76rem !important; }
+        .card-channel-img { width: 22px !important; height: 22px !important; }
+    }
+
+    /* ============================================
+       WIREFRAME SPLIT DOWNLOAD LAYOUT
+       ============================================ */
+    .split-download-layout {
+        display: flex !important;
+        align-items: flex-start !important;
+        gap: 24px !important;
+    }
+    .split-download-layout .meta-thumb-container {
+        width: 280px !important;
+        max-width: 100% !important;
+        flex-shrink: 0 !important;
+        position: relative !important;
+        border-radius: 12px !important;
+        overflow: hidden !important;
+        border: 2px solid #27272a !important;
+        background: #141417 !important;
+    }
+    .split-download-layout .meta-thumb-container img {
+        width: 100% !important;
+        height: auto !important;
+        aspect-ratio: 16 / 9 !important;
+        object-fit: cover !important;
+        display: block !important;
+        border-radius: 0 !important;
+    }
+    .split-download-layout .format-selection-box {
+        flex: 1 !important;
+        min-width: 0 !important;
+        margin-top: 0 !important;
+    }
+    .split-meta-title {
+        font-size: 1.05rem !important;
+        font-weight: 700 !important;
+        color: #f4f4f5 !important;
+        margin-bottom: 12px !important;
+        line-height: 1.3 !important;
+        display: -webkit-box !important;
+        -webkit-line-clamp: 2 !important;
+        -webkit-box-orient: vertical !important;
+        overflow: hidden !important;
+    }
+
+    /* Tabs */
+    .format-tab-container {
+        display: flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        border-bottom: 2px solid #27272a !important;
+        padding-bottom: 10px !important;
+        margin-bottom: 14px !important;
+        flex-wrap: wrap !important;
+    }
+    .tab-toggle-btn {
+        flex: 1 !important;
+        min-width: 85px !important;
+        background: #18181b !important;
+        border: 1px solid #27272a !important;
+        color: #a1a1aa !important;
+        padding: 9px 14px !important;
+        font-size: 0.92rem !important;
+        font-weight: 600 !important;
+        border-radius: 8px !important;
+        cursor: pointer !important;
+        transition: all 0.2s ease !important;
+        text-align: center !important;
+    }
+    .tab-toggle-btn:hover {
+        border-color: #3f3f46 !important;
+        color: #f4f4f5 !important;
+    }
+    .tab-toggle-btn.active {
+        background: #ef4444 !important;
+        border-color: #ef4444 !important;
+        color: #fff !important;
+    }
+
+    /* 3-column table header: File type | Format | Action */
+    .format-columns-header {
+        display: grid !important;
+        grid-template-columns: 1.2fr 0.7fr 110px !important;
+        gap: 12px !important;
+        padding: 0 14px 8px 14px !important;
+        font-size: 0.75rem !important;
+        font-weight: 700 !important;
+        text-transform: uppercase !important;
+        letter-spacing: 0.05em !important;
+        color: #a1a1aa !important;
+    }
+    .format-columns-header span:last-child {
+        text-align: center !important;
+    }
+
+    /* Rows */
+    .format-rows-list {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 8px !important;
+        max-height: 380px !important;
+        overflow-y: auto !important;
+        padding-right: 4px !important;
+    }
+    .format-row {
+        display: grid !important;
+        grid-template-columns: 1.2fr 0.7fr 110px !important;
+        align-items: center !important;
+        gap: 12px !important;
+        background: #18181b !important;
+        border: 1px solid #27272a !important;
+        border-radius: 10px !important;
+        padding: 10px 14px !important;
+        transition: border-color 0.15s ease, background 0.15s ease !important;
+    }
+    .format-row:hover {
+        border-color: #ef4444 !important;
+        background: #1e1e23 !important;
+    }
+    .format-type-cell {
+        font-size: 0.95rem !important;
+        font-weight: 700 !important;
+        color: #f4f4f5 !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+    .format-auto-cell {
+        font-size: 0.85rem !important;
+        font-weight: 600 !important;
+        color: #a1a1aa !important;
+        white-space: nowrap !important;
+    }
+    .format-download-btn {
+        width: 100% !important;
+        background: #27272a !important;
+        color: #f4f4f5 !important;
+        border: 1.5px solid #3f3f46 !important;
+        padding: 8px 12px !important;
+        border-radius: 8px !important;
+        font-size: 0.82rem !important;
+        font-weight: 700 !important;
+        cursor: pointer !important;
+        transition: all 0.18s ease !important;
+        text-align: center !important;
+    }
+    .format-download-btn:hover {
+        background: #ef4444 !important;
+        border-color: #ef4444 !important;
+        color: #fff !important;
+        transform: translateY(-1px) !important;
+        box-shadow: 0 4px 12px rgba(239,68,68,0.35) !important;
+    }
+    .format-empty-row {
+        text-align: center !important;
+        padding: 24px !important;
+        color: #a1a1aa !important;
+        font-size: 0.9rem !important;
+        background: #18181b !important;
+        border: 1px dashed #27272a !important;
+        border-radius: 10px !important;
+    }
+
+    @media (max-width: 768px) {
+        .split-download-layout {
+            flex-direction: column !important;
+            gap: 18px !important;
+        }
+        .split-download-layout .meta-thumb-container {
+            width: 100% !important;
+            max-width: 340px !important;
+            margin: 0 auto !important;
+        }
+        .format-columns-header {
+            grid-template-columns: 1fr 0.6fr 90px !important;
+            padding: 0 10px 6px 10px !important;
+        }
+        .format-row {
+            grid-template-columns: 1fr 0.6fr 90px !important;
+            padding: 8px 10px !important;
+        }
+    }
+    </style>
 </head>
 <body>
 
     <header class="app-header">
         <div class="header-wrap">
             <div class="brand-group">
-                <svg class="logo-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.54 6.42a2.78 2.78 0 0 0-1.94-2C18.88 4 12 4 12 4s-6.88 0-8.6.46a2.78 2.78 0 0 0-1.94 2A29 29 0 0 0 1 11.75a29 29 0 0 0 .46 5.33A2.78 2.78 0 0 0 3.4 19c1.72.46 8.6.46 8.6.46s6.88 0 8.6-.46a2.78 2.78 0 0 0 1.94-2 29 29 0 0 0 .46-5.25 29 29 0 0 0-.46-5.33z"/><polygon points="9.75 15.02 15.5 11.75 9.75 8.48 9.75 15.02"/></svg>
+                <svg class="logo-icon" width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+                    <defs>
+                        <linearGradient id="ksgrad-nav" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stop-color="#ef4444"/>
+                            <stop offset="100%" stop-color="#dc2626"/>
+                        </linearGradient>
+                    </defs>
+                    <rect width="64" height="64" rx="14" fill="url(#ksgrad-nav)"/>
+                    <path d="M32 16v21m0 0-8.5-8.5M32 37l8.5-8.5" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                    <path d="M18 42v3a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3v-3" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                </svg>
                 <h1 class="logo">KeviSaver</h1>
             </div>
             <button id="theme-toggle" class="btn-theme" aria-label="Toggle Dark Mode">
@@ -34,19 +456,19 @@
         <section class="search-section" id="home-view">
             <h2>Download Video & Audio Content Instantly</h2>
             <p class="subtitle">Paste links from YouTube, Facebook, Instagram, or type search keywords seamlessly.</p>
-            
+
             <div class="search-box-wrapper">
-                <form id="downloader-form" class="input-group" action="javascript:void(0)" method="GET" onsubmit="return false;">
+                <form id="downloader-form" class="input-group" action="javascript:void(0)" method="GET">
                     <div class="input-icon-prefix">
                         <i data-lucide="link-2"></i>
                     </div>
-                    <input type="text" id="video-url" placeholder="Paste link or type video keywords here..." required autocomplete="off">
+                    <input type="text" id="video-url" placeholder="Search songs, videos, tutorials..." required autocomplete="off">
                     <button type="submit" class="btn-primary" id="fetch-button">
                         <span>Fetch Media</span>
                         <i data-lucide="arrow-right"></i>
                     </button>
                 </form>
-                
+
                 <div id="suggestionsBox" class="suggestions-dropdown"></div>
             </div>
 
@@ -70,8 +492,11 @@
             <div id="search-results-grid" class="results-grid"></div>
         </section>
 
+        <!-- SPLIT DOWNLOAD VIEW -->
         <section class="download-section hidden" id="download-view">
-            <div class="meta-card">
+            <div class="split-download-layout">
+
+                <!-- LEFT: Video Photo -->
                 <div class="meta-thumb-container">
                     <img id="meta-thumb" src="" alt="Video Thumbnail">
                     <div class="meta-badge-overlay">
@@ -79,55 +504,42 @@
                         <span id="meta-duration">00:00</span>
                     </div>
                 </div>
-                <div class="meta-details">
-                    <h3 id="meta-title">Video Title Metadata Placeholder</h3>
-                    <p class="meta-status-text"><i data-lucide="shield-check"></i> Verified Media Streams Checked</p>
-                </div>
-            </div>
 
-            <div class="ad-container ad-mid-banner" id="ad-download-split">
-                <span class="ad-label">Advertisement Placement</span>
-            </div>
+                <!-- RIGHT: Tabs + Table -->
+                <div class="format-selection-box">
+                    <h3 id="meta-title" class="split-meta-title">Video Title</h3>
 
-            <div class="format-selection-box">
-                <div class="format-header">
-                    <i data-lucide="layers"></i>
-                    <h4>Select Available Codec Allocation Format</h4>
+                    <div id="format-tab-type-switcher" class="format-tab-container">
+                        <button type="button" class="tab-toggle-btn" data-tab="audio" id="tab-show-audio">Audio</button>
+                        <button type="button" class="tab-toggle-btn active" data-tab="video" id="tab-show-video">Video</button>
+                        <button type="button" class="tab-toggle-btn" data-tab="others" id="tab-show-others">Others</button>
+                    </div>
+
+                    <div class="format-columns-header">
+                        <span>File type</span>
+                        <span>Format</span>
+                        <span>Action</span>
+                    </div>
+
+                    <div id="format-table-body" class="format-rows-list"></div>
                 </div>
-                <div class="table-scroll">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Resolution/Format</th>
-                                <th>File Size</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="format-table-body"></tbody>
-                    </table>
-                </div>
+
             </div>
         </section>
 
         <section class="features-grid">
             <div class="feature-card">
-                <div class="feature-icon-box accent-speed">
-                    <i data-lucide="zap"></i>
-                </div>
+                <div class="feature-icon-box accent-speed"><i data-lucide="zap"></i></div>
                 <h3>High Speed Conversions</h3>
                 <p>Process target media layouts instantly with our modern, concurrent processing pipeline.</p>
             </div>
             <div class="feature-card">
-                <div class="feature-icon-box accent-secure">
-                    <i data-lucide="shield-alert"></i>
-                </div>
+                <div class="feature-icon-box accent-secure"><i data-lucide="shield-alert"></i></div>
                 <h3>Secure Cloud Sandboxing</h3>
                 <p>Advanced real-time server checking blocks scripts or system tracking strings natively.</p>
             </div>
             <div class="feature-card">
-                <div class="feature-icon-box accent-responsive">
-                    <i data-lucide="smartphone"></i>
-                </div>
+                <div class="feature-icon-box accent-responsive"><i data-lucide="smartphone"></i></div>
                 <h3>Universal Device Access</h3>
                 <p>Fully adaptive, lightweight interfaces designed uniformly for mobile, tablet, or terminal views.</p>
             </div>
@@ -142,66 +554,55 @@
         <p class="disclaimer"><strong>Disclaimer:</strong> KeviSaver is an independent extraction engine and is not affiliated with YouTube, Facebook, or Instagram. Users assume all media usage liabilities.</p>
         <div class="footer-links">
             <a href="/privacy.html">Privacy Policy</a>
-            
             <a href="/disclaimer.html">Disclaimer</a>
             <a href="/contact.html">Contact Us</a>
         </div>
         <p class="copyright">
-            &copy; 2026 KeviSaver. Core Systems Operational • Cloud Infrastructure 
+            &copy; 2026 KeviSaver. Core Systems Operational • Cloud Infrastructure
             <span id="admin-trigger" style="cursor: default; user-select: none; position: relative;">
                 <span style="position: relative; display: inline-block;">
                     .
-                    <span id="admin-progress-ring" style="
-                        position: absolute;
-                        top: -1px;
-                        left: -0.5px;
-                        right: -0.5px;
-                        bottom: -1px;
-                        border: 5px solid transparent;
-                        border-radius: 30px;
-                        pointer-events: none;
-                        opacity: 0;
-                        transition: opacity 0.3s ease;
-                    "></span>
+                    <span id="admin-progress-ring" style="position: absolute; top: -1px; left: -0.5px; right: -0.5px; bottom: -1px; border: 5px solid transparent; border-radius: 30px; pointer-events: none; opacity: 0; transition: opacity 0.3s ease;"></span>
                 </span>
             </span>
         </p>
     </footer>
 
-    <!-- Lucide Icons -->
+<div id="network-status" class="network-status hidden">
+    <div class="network-status-content">
+        <div class="network-status-icon" id="network-status-icon">📡</div>
+        <div class="network-status-text">
+            <p class="network-status-title" id="network-status-title">Slow Connection Detected</p>
+            <p class="network-status-message" id="network-status-message">Your internet is slow. Search may take longer than usual.</p>
+        </div>
+        <button class="network-status-close" onclick="dismissNetworkStatus()">✕</button>
+    </div>
+</div>
+
     <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="/js/main.js"></script>
+
     <script>
-        // Initialize Lucide icons
         document.addEventListener('DOMContentLoaded', () => {
-            lucide.createIcons();
-            
-            // Initialize the hidden admin login
-            initAdminLogin();
+            if (window.lucide && lucide.createIcons) lucide.createIcons();
+            if (typeof initAdminLogin === 'function') initAdminLogin();
         });
-        
-        // ============================================
-        // HIDDEN ADMIN LOGIN - Tap & Hold on "Active"
-        // ============================================
+
         function initAdminLogin() {
             const trigger = document.getElementById('admin-trigger');
             if (!trigger) return;
-            
+
             let pressTimer = null;
             let pressStartTime = 0;
             let isPressing = false;
             let progressInterval = null;
-            const HOLD_DURATION = 10000; // 10 seconds
-            
-            // Create progress ring element
+            const HOLD_DURATION = 10000;
+
             const ring = document.getElementById('admin-progress-ring');
-            
-            // Function to update progress ring
+
             function updateProgress(progress) {
                 if (!ring) return;
                 const percentage = Math.min(progress / HOLD_DURATION * 100, 100);
-                const circumference = 2 * Math.PI * 8; // Approximate circumference
-                const offset = circumference * (1 - percentage / 100);
-                
                 ring.style.opacity = '1';
                 ring.style.borderColor = '#ef4444';
                 ring.style.borderTopColor = '#ef4444';
@@ -212,8 +613,7 @@
                 ring.style.borderWidth = '2px';
                 ring.style.borderStyle = 'solid';
                 ring.style.transform = `rotate(${percentage * 3.6}deg)`;
-                
-                // Change color based on progress
+
                 if (percentage > 75) {
                     ring.style.borderColor = '#10b981';
                     ring.style.borderTopColor = '#10b981';
@@ -224,54 +624,32 @@
                     ring.style.borderRightColor = '#f59e0b';
                 }
             }
-            
-            // Function to reset the ring
+
             function resetRing() {
                 if (!ring) return;
                 ring.style.opacity = '0';
                 ring.style.borderColor = 'transparent';
                 ring.style.transform = 'rotate(0deg)';
             }
-            
-            // Start press timer
+
             function startPress(e) {
-                // Only trigger on left click or touch
                 if (e.type === 'mousedown' && e.button !== 0) return;
-                
                 isPressing = true;
                 pressStartTime = Date.now();
-                
-                // Clear any existing timer
-                if (pressTimer) {
-                    clearTimeout(pressTimer);
-                    pressTimer = null;
-                }
-                
-                if (progressInterval) {
-                    clearInterval(progressInterval);
-                    progressInterval = null;
-                }
-                
-                // Start progress update
-                let lastUpdate = Date.now();
+                if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+                if (progressInterval) { clearInterval(progressInterval); progressInterval = null; }
+
                 progressInterval = setInterval(() => {
-                    if (!isPressing) {
-                        clearInterval(progressInterval);
-                        progressInterval = null;
-                        return;
-                    }
-                    
+                    if (!isPressing) { clearInterval(progressInterval); progressInterval = null; return; }
                     const elapsed = Date.now() - pressStartTime;
                     updateProgress(elapsed);
-                    
-                    // Check if hold duration is met
+
                     if (elapsed >= HOLD_DURATION) {
                         clearInterval(progressInterval);
                         progressInterval = null;
                         isPressing = false;
                         resetRing();
-                        
-                        // Redirect to admin dashboard
+
                         Swal.fire({
                             icon: 'success',
                             title: '🔐 Access Granted',
@@ -279,97 +657,29 @@
                             timer: 1500,
                             timerProgressBar: true,
                             showConfirmButton: false,
-                            willClose: () => {
-                                window.location.href = '/admin/index.html';
-                            }
+                            willClose: () => { window.location.href = '/admin/index.html'; }
                         });
                     }
                 }, 50);
             }
-            
-            // End press timer
-            function endPress(e) {
+
+            function endPress() {
                 isPressing = false;
-                
-                if (pressTimer) {
-                    clearTimeout(pressTimer);
-                    pressTimer = null;
-                }
-                
-                if (progressInterval) {
-                    clearInterval(progressInterval);
-                    progressInterval = null;
-                }
-                
-                // Reset the ring if not completed
+                if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+                if (progressInterval) { clearInterval(progressInterval); progressInterval = null; }
                 const elapsed = Date.now() - pressStartTime;
-                if (elapsed < HOLD_DURATION) {
-                    resetRing();
-                }
+                if (elapsed < HOLD_DURATION) resetRing();
             }
-            
-            // Mouse events
+
             trigger.addEventListener('mousedown', startPress);
             trigger.addEventListener('mouseup', endPress);
             trigger.addEventListener('mouseleave', endPress);
-            
-            // Touch events (for mobile)
-            trigger.addEventListener('touchstart', function(e) {
-                e.preventDefault();
-                startPress(e);
-            }, { passive: false });
-            
-            trigger.addEventListener('touchend', function(e) {
-                e.preventDefault();
-                endPress(e);
-            }, { passive: false });
-            
-            trigger.addEventListener('touchcancel', function(e) {
-                e.preventDefault();
-                endPress(e);
-            }, { passive: false });
-            
-            // Hover effect to hint it's interactive
-            trigger.addEventListener('mouseenter', function() {
-                this.style.color = '#ef4444';
-                this.style.transition = 'color 0.3s ease';
-            });
-            
-            trigger.addEventListener('mouseleave', function() {
-                if (!isPressing) {
-                    this.style.color = '';
-                    resetRing();
-                }
-            });
-            
-            console.log('🔐 Hidden admin login initialized. Tap and hold on "Active" in the footer for 5 seconds.');
+            trigger.addEventListener('touchstart', function(e) { e.preventDefault(); startPress(e); }, { passive: false });
+            trigger.addEventListener('touchend', function(e) { e.preventDefault(); endPress(e); }, { passive: false });
+            trigger.addEventListener('touchcancel', function(e) { e.preventDefault(); endPress(e); }, { passive: false });
+            trigger.addEventListener('mouseenter', function() { this.style.color = '#ef4444'; this.style.transition = 'color 0.4s ease'; });
+            trigger.addEventListener('mouseleave', function() { if (!isPressing) { this.style.color = ''; resetRing(); } });
         }
     </script>
-    
-    <!-- Main JavaScript -->
-    <script src="/js/main.js"></script>
-    <!-- Network Status Indicator -->
-<div id="network-status" class="network-status hidden">
-    <div class="network-status-content">
-        <div class="network-status-icon" id="network-status-icon">📡</div>
-        <div class="network-status-text">
-            <p class="network-status-title" id="network-status-title">Slow Connection Detected</p>
-            <p class="network-status-message" id="network-status-message">Your internet is slow. Search may take longer than usual.</p>
-        </div>
-        <button class="network-status-close" onclick="dismissNetworkStatus()">✕</button>
-    </div>
-</div>
-
-<!-- KEEP THIS - for slow/no internet notifications -->
-<div id="network-status" class="network-status hidden">
-    <div class="network-status-content">
-        <div class="network-status-icon" id="network-status-icon">📡</div>
-        <div class="network-status-text">
-            <p class="network-status-title" id="network-status-title">Slow Connection Detected</p>
-            <p class="network-status-message" id="network-status-message">Your internet is slow. Search may take longer than usual.</p>
-        </div>
-        <button class="network-status-close" onclick="dismissNetworkStatus()">✕</button>
-    </div>
-</div>
 </body>
 </html>

@@ -16,7 +16,9 @@ const dbConfig = {
 // Create connection pool
 const pool = mysql.createPool(dbConfig);
 
-// Test connection
+// ============================================
+// CONNECTION TEST
+// ============================================
 async function testConnection() {
     try {
         const connection = await pool.getConnection();
@@ -29,10 +31,12 @@ async function testConnection() {
     }
 }
 
-// Helper function to get visitor ID or create new visitor
+// ============================================
+// VISITOR TRACKING
+// ============================================
 async function getOrCreateVisitor(visitorData) {
     const { device, ip, city, district, country, browser, os, userAgent } = visitorData;
-    
+
     try {
         // Check if visitor exists
         const [rows] = await pool.query(
@@ -47,24 +51,39 @@ async function getOrCreateVisitor(visitorData) {
                 'UPDATE visitors SET last_visit = NOW(), total_visits = total_visits + 1 WHERE id = ?',
                 [visitorId]
             );
-            
+
+            // Increment today's total_visitors counter
+            await updateDailyStats('total_visitors', 1);
+
             // Log activity
-            await logActivity('info', `Visitor returned: ${device} from ${city}, ${country}`, visitorId, ip, device, `${city}, ${country}`);
-            
+            await logActivity(
+                'info',
+                `Visitor returned: ${device} from ${city}, ${country}`,
+                visitorId, ip, device, `${city}, ${country}`
+            );
+
             return visitorId;
         } else {
             // Create new visitor
             const [result] = await pool.query(
-                `INSERT INTO visitors (device, ip_address, city, district, country, browser, os, user_agent, first_visit, last_visit) 
+                `INSERT INTO visitors (device, ip_address, city, district, country, browser, os, user_agent, first_visit, last_visit)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
                 [device, ip, city, district, country, browser, os, userAgent]
             );
-            
+
             const visitorId = result.insertId;
-            
+
+            // Increment both total and unique visitor counters for today
+            await updateDailyStats('total_visitors', 1);
+            await updateDailyStats('unique_visitors', 1);
+
             // Log activity
-            await logActivity('info', `New visitor from ${city}, ${country} using ${device}`, visitorId, ip, device, `${city}, ${country}`);
-            
+            await logActivity(
+                'info',
+                `New visitor from ${city}, ${country} using ${device}`,
+                visitorId, ip, device, `${city}, ${country}`
+            );
+
             return visitorId;
         }
     } catch (error) {
@@ -73,7 +92,9 @@ async function getOrCreateVisitor(visitorData) {
     }
 }
 
-// Helper function to log activity
+// ============================================
+// ACTIVITY LOGGING
+// ============================================
 async function logActivity(level, message, visitorId = null, ip = null, device = null, location = null) {
     try {
         await pool.query(
@@ -85,17 +106,19 @@ async function logActivity(level, message, visitorId = null, ip = null, device =
     }
 }
 
-// Helper function to log download
+// ============================================
+// DOWNLOAD LOGGING
+// ============================================
 async function logDownload(visitorId, videoData, formatData, device, location, ip) {
     try {
         const { title, url, format, formatId, fileSize, fileSizeBytes, status } = videoData;
-        
+
         const [result] = await pool.query(
-            `INSERT INTO downloads (visitor_id, video_title, video_url, format, format_id, file_size, file_size_bytes, status, device, location, ip_address, downloaded_at) 
+            `INSERT INTO downloads (visitor_id, video_title, video_url, format, format_id, file_size, file_size_bytes, status, device, location, ip_address, downloaded_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [visitorId, title, url, format, formatId, fileSize, fileSizeBytes, status, device, location, ip]
         );
-        
+
         // Update visitor download count
         if (visitorId) {
             await pool.query(
@@ -103,25 +126,20 @@ async function logDownload(visitorId, videoData, formatData, device, location, i
                 [visitorId]
             );
         }
-        
+
         // Update platform stats
         await updatePlatformStats(url, title);
-        
-        // Update daily stats
+
+        // Update daily stats (total only at start; success/fail updated on completion)
         await updateDailyStats('total_downloads', 1);
-        if (status === 'completed') {
-            await updateDailyStats('successful_downloads', 1);
-        } else if (status === 'failed') {
-            await updateDailyStats('failed_downloads', 1);
-        }
-        
+
         // Log activity
         await logActivity(
-            status === 'completed' ? 'info' : 'error',
+            status === 'completed' ? 'info' : status === 'failed' ? 'error' : 'info',
             `Download ${status}: ${title} (${fileSize}) by ${device} from ${location}`,
             visitorId, ip, device, location
         );
-        
+
         return result.insertId;
     } catch (error) {
         console.error('Error logging download:', error);
@@ -129,7 +147,9 @@ async function logDownload(visitorId, videoData, formatData, device, location, i
     }
 }
 
-// Helper function to update platform stats
+// ============================================
+// PLATFORM STATS
+// ============================================
 async function updatePlatformStats(url, title) {
     try {
         let platform = 'Other';
@@ -138,16 +158,16 @@ async function updatePlatformStats(url, title) {
         else if (url.includes('instagram.com')) platform = 'Instagram';
         else if (url.includes('tiktok.com')) platform = 'TikTok';
         else if (url.includes('twitter.com') || url.includes('x.com')) platform = 'Twitter';
-        
+
         await pool.query(
             'UPDATE platform_stats SET downloads_count = downloads_count + 1, last_updated = NOW() WHERE platform = ?',
             [platform]
         );
-        
+
         // Update platform daily stats
         const platformColumn = platform.toLowerCase() + '_downloads';
         await updateDailyStats(platformColumn, 1);
-        
+
         // Recalculate percentages
         await recalculatePlatformPercentages();
     } catch (error) {
@@ -155,12 +175,11 @@ async function updatePlatformStats(url, title) {
     }
 }
 
-// Helper function to recalculate platform percentages
 async function recalculatePlatformPercentages() {
     try {
         const [rows] = await pool.query('SELECT SUM(downloads_count) as total FROM platform_stats');
         const total = rows[0].total || 1;
-        
+
         await pool.query(
             'UPDATE platform_stats SET percentage = ROUND((downloads_count / ?) * 100, 2)',
             [total]
@@ -170,34 +189,44 @@ async function recalculatePlatformPercentages() {
     }
 }
 
-
-// Helper function to update daily stats - FIXED VERSION
+// ============================================
+// DAILY STATS
+// ============================================
 async function updateDailyStats(column, increment) {
     try {
         const today = new Date().toISOString().split('T')[0];
-        
+
+        // Whitelist allowed columns to prevent SQL injection
+        const allowedColumns = [
+            'total_visitors', 'unique_visitors', 'total_downloads',
+            'successful_downloads', 'failed_downloads',
+            'youtube_downloads', 'facebook_downloads', 'instagram_downloads',
+            'tiktok_downloads', 'twitter_downloads', 'other_downloads'
+        ];
+        if (!allowedColumns.includes(column)) {
+            console.error('Invalid daily_stats column:', column);
+            return;
+        }
+
         // Check if record exists for today
         const [rows] = await pool.query('SELECT id FROM daily_stats WHERE date = ?', [today]);
-        
+
         if (rows.length > 0) {
-            // Update existing record
             await pool.query(
                 `UPDATE daily_stats SET ${column} = ${column} + ?, updated_at = NOW() WHERE date = ?`,
                 [increment, today]
             );
         } else {
-            // Create new record with default values
             await pool.query(
                 `INSERT INTO daily_stats (
-                    date, total_visitors, unique_visitors, total_downloads, 
-                    successful_downloads, failed_downloads, youtube_downloads, 
-                    facebook_downloads, instagram_downloads, tiktok_downloads, 
+                    date, total_visitors, unique_visitors, total_downloads,
+                    successful_downloads, failed_downloads, youtube_downloads,
+                    facebook_downloads, instagram_downloads, tiktok_downloads,
                     twitter_downloads, other_downloads
                 ) VALUES (?, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)`,
                 [today]
             );
-            
-            // Then update the specific column
+
             await pool.query(
                 `UPDATE daily_stats SET ${column} = ${column} + ?, updated_at = NOW() WHERE date = ?`,
                 [increment, today]
@@ -207,7 +236,10 @@ async function updateDailyStats(column, increment) {
         console.error('Error updating daily stats:', error);
     }
 }
-// Helper function to get dashboard stats
+
+// ============================================
+// DASHBOARD STATS READERS
+// ============================================
 async function getDashboardStats() {
     try {
         const [stats] = await pool.query('SELECT * FROM dashboard_stats');
@@ -218,14 +250,13 @@ async function getDashboardStats() {
     }
 }
 
-// Helper function to get recent downloads
 async function getRecentDownloads(limit = 10) {
     try {
         const [rows] = await pool.query(
-            `SELECT d.*, v.device, v.city, v.country 
-             FROM downloads d 
-             LEFT JOIN visitors v ON d.visitor_id = v.id 
-             ORDER BY d.downloaded_at DESC 
+            `SELECT d.*, v.device, v.city, v.country
+             FROM downloads d
+             LEFT JOIN visitors v ON d.visitor_id = v.id
+             ORDER BY d.downloaded_at DESC
              LIMIT ?`,
             [limit]
         );
@@ -236,7 +267,6 @@ async function getRecentDownloads(limit = 10) {
     }
 }
 
-// Helper function to get recent visitors
 async function getRecentVisitors(limit = 20) {
     try {
         const [rows] = await pool.query(
@@ -250,7 +280,6 @@ async function getRecentVisitors(limit = 20) {
     }
 }
 
-// Helper function to get platform stats
 async function getPlatformStats() {
     try {
         const [rows] = await pool.query(
@@ -263,7 +292,6 @@ async function getPlatformStats() {
     }
 }
 
-// Helper function to get top videos
 async function getTopVideos(limit = 10) {
     try {
         const [rows] = await pool.query(
@@ -277,7 +305,6 @@ async function getTopVideos(limit = 10) {
     }
 }
 
-// Helper function to get recent activity
 async function getRecentActivity(limit = 50) {
     try {
         const [rows] = await pool.query(
@@ -291,12 +318,11 @@ async function getRecentActivity(limit = 50) {
     }
 }
 
-// Helper function to get daily stats for charts
 async function getDailyStats(days = 30) {
     try {
         const [rows] = await pool.query(
-            `SELECT * FROM daily_stats 
-             WHERE date >= DATE_SUB(CURDATE(), INTERVAL ? DAY) 
+            `SELECT * FROM daily_stats
+             WHERE date >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
              ORDER BY date ASC`,
             [days]
         );
@@ -311,25 +337,25 @@ async function getDailyStats(days = 30) {
     }
 }
 
-
 // ============================================
 // MESSAGE FUNCTIONS
 // ============================================
-
-// Save contact message
 async function saveMessage(messageData) {
     try {
         const { fullName, email, subject, message, ip, device, location } = messageData;
-        
+
         const [result] = await pool.query(
-            `INSERT INTO messages (full_name, email, subject, message, ip_address, device, location, created_at) 
+            `INSERT INTO messages (full_name, email, subject, message, ip_address, device, location, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
             [fullName, email, subject, message, ip, device, location]
         );
-        
-        // Log activity
-        await logActivity('info', `New message from ${fullName} (${email}) - Subject: ${subject}`, null, ip, device, location);
-        
+
+        await logActivity(
+            'info',
+            `New message from ${fullName} (${email}) - Subject: ${subject}`,
+            null, ip, device, location
+        );
+
         return result.insertId;
     } catch (error) {
         console.error('Error saving message:', error);
@@ -337,12 +363,11 @@ async function saveMessage(messageData) {
     }
 }
 
-// Get all messages with pagination
 async function getMessages(limit = 20, offset = 0) {
     try {
         const [rows] = await pool.query(
-            `SELECT * FROM messages 
-             ORDER BY created_at DESC 
+            `SELECT * FROM messages
+             ORDER BY created_at DESC
              LIMIT ? OFFSET ?`,
             [limit, offset]
         );
@@ -353,7 +378,6 @@ async function getMessages(limit = 20, offset = 0) {
     }
 }
 
-// Get unread messages count
 async function getUnreadMessagesCount() {
     try {
         const [rows] = await pool.query(
@@ -366,16 +390,14 @@ async function getUnreadMessagesCount() {
     }
 }
 
-// Get message by ID
 async function getMessageById(id) {
     try {
-        // Validate ID
         const messageId = parseInt(id);
         if (isNaN(messageId) || messageId <= 0) {
             console.error('Invalid message ID:', id);
             return null;
         }
-        
+
         const [rows] = await pool.query(
             'SELECT * FROM messages WHERE id = ?',
             [messageId]
@@ -387,7 +409,6 @@ async function getMessageById(id) {
     }
 }
 
-// Mark message as read
 async function markMessageAsRead(id) {
     try {
         await pool.query(
@@ -401,7 +422,6 @@ async function markMessageAsRead(id) {
     }
 }
 
-// Mark message as replied
 async function markMessageAsReplied(id) {
     try {
         await pool.query(
@@ -415,7 +435,6 @@ async function markMessageAsReplied(id) {
     }
 }
 
-// Delete message
 async function deleteMessage(id) {
     try {
         await pool.query('DELETE FROM messages WHERE id = ?', [id]);
@@ -426,7 +445,6 @@ async function deleteMessage(id) {
     }
 }
 
-// Get messages count
 async function getMessagesCount() {
     try {
         const [rows] = await pool.query('SELECT COUNT(*) as count FROM messages');
@@ -436,18 +454,31 @@ async function getMessagesCount() {
         return 0;
     }
 }
-// Helper function to update download status
+
+// ============================================
+// DOWNLOAD STATUS UPDATE
+// ============================================
 async function updateDownloadStatus(downloadId, status, errorMessage = null) {
     try {
         await pool.query(
             `UPDATE downloads SET status = ?, completed_at = NOW(), error_message = ? WHERE id = ?`,
             [status, errorMessage, downloadId]
         );
+
+        // Increment success/fail counters exactly once when status finalizes
+        if (status === 'completed') {
+            await updateDailyStats('successful_downloads', 1);
+        } else if (status === 'failed') {
+            await updateDailyStats('failed_downloads', 1);
+        }
     } catch (error) {
         console.error('Error updating download status:', error);
     }
 }
 
+// ============================================
+// EXPORTS
+// ============================================
 module.exports = {
     pool,
     testConnection,
@@ -464,7 +495,7 @@ module.exports = {
     getDailyStats,
     updatePlatformStats,
     updateDailyStats,
-    // New message functions
+    // Message functions
     saveMessage,
     getMessages,
     getUnreadMessagesCount,
