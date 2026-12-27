@@ -22,9 +22,10 @@ const CONFIG = {
     DOWNLOAD_TIMEOUT: 600000,
     TEMP_CLEANUP_INTERVAL: 3600000,
     MAX_CONCURRENT_DOWNLOADS: 3,
-    SEARCH_PAGE_SIZE: 12,
-    SEARCH_FETCH_TOTAL: 48,
-    SEARCH_MAX_TOTAL: 60,
+    SEARCH_PAGE_SIZE: 16,       // 16 per page
+    SEARCH_MAX_TOTAL: 64,       // up to 64 via infinite scroll
+    INFO_TIMEOUT: 25000,
+    SEARCH_TIMEOUT: 40000,      // 40s per page fetch
 };
 
 const ytDlpBinary = 'yt-dlp';
@@ -44,7 +45,6 @@ const searchCache = new NodeCache({ stdTTL: 600, checkperiod: 120 });
 const infoCache = new NodeCache({ stdTTL: 900, checkperiod: 180 });
 const suggestCache = new NodeCache({ stdTTL: 3600, checkperiod: 600 });
 
-// In-flight deduplication maps
 const inFlightInfo = new Map();
 const inFlightSearch = new Map();
 
@@ -118,10 +118,31 @@ function getFragmentArgs(isAudio) {
     return ['-N', '8'];
 }
 
+function getValidCookiesPath() {
+    const localCookiesPath = path.join(__dirname, 'cookies.txt');
+    if (!fs.existsSync(localCookiesPath)) return null;
+    try {
+        const stat = fs.statSync(localCookiesPath);
+        const ageHours = (Date.now() - stat.mtimeMs) / 3600000;
+        if (ageHours > 48) {
+            console.warn(`⚠️ cookies.txt is ${ageHours.toFixed(1)}h old — skipping to avoid hangs`);
+            return null;
+        }
+        const firstLine = fs.readFileSync(localCookiesPath, 'utf8').split('\n')[0];
+        if (!firstLine.includes('Netscape')) {
+            console.warn('⚠️ cookies.txt not Netscape format — skipping');
+            return null;
+        }
+        return localCookiesPath;
+    } catch (e) {
+        return null;
+    }
+}
+
 setInterval(cleanupTempFiles, CONFIG.TEMP_CLEANUP_INTERVAL);
 
-// ===== SEARCH RUNNER =====
-function runYtDlpSearch(query, count) {
+// ===== SEARCH RUNNER (with offset support) =====
+function runYtDlpSearch(query, count, startIndex = 0) {
     return new Promise((resolve, reject) => {
         const sanitized = query.replace(/[^a-zA-Z0-9\s\-_]/g, '').trim();
         if (!sanitized) return resolve({ items: [] });
@@ -130,11 +151,15 @@ function runYtDlpSearch(query, count) {
             '--config-locations', configPath,
             '--flat-playlist',
             '--dump-json',
-            `ytsearch${count}:${sanitized}`,
+            `ytsearch${startIndex + count}:${sanitized}`,
+            '--playlist-start', String(startIndex + 1),
+            '--playlist-end', String(startIndex + count),
             '--no-warnings',
-            '--socket-timeout', '30',
-            '--retries', '3',
-            '--extractor-retries', '3'
+            '--no-check-certificates',
+            '--socket-timeout', '10',
+            '--retries', '1',
+            '--extractor-retries', '1',
+            '--geo-bypass'
         ];
 
         console.log('🔍 Search:', searchArgs.join(' '));
@@ -145,8 +170,8 @@ function runYtDlpSearch(query, count) {
 
         const timeout = setTimeout(() => {
             proc.kill('SIGTERM');
-            reject(new Error('Search timeout after 180s'));
-        }, 180000);
+            reject(new Error(`Search timeout after ${CONFIG.SEARCH_TIMEOUT / 1000}s`));
+        }, CONFIG.SEARCH_TIMEOUT);
 
         proc.stdout.on('data', d => stdout += d.toString());
         proc.stderr.on('data', d => stderr += d.toString());
@@ -187,7 +212,7 @@ function runYtDlpSearch(query, count) {
     });
 }
 
-// ===== 1. SEARCH =====
+// ===== 1. SEARCH (16 per page) =====
 app.post('/api/search', async (req, res) => {
     let { url } = req.body;
     if (!url || url.trim() === "") {
@@ -211,53 +236,48 @@ app.post('/api/search', async (req, res) => {
         return res.status(400).json({ error: 'Please enter a valid search term.' });
     }
 
-    const poolKey = `pool_${sanitizedQuery.toLowerCase()}`;
-    let pool = searchCache.get(poolKey);
+    const cacheKey = `search_${sanitizedQuery.toLowerCase()}_p0`;
+    const cached = searchCache.get(cacheKey);
+    if (cached) return res.json(cached);
 
-    if (!pool) {
-        if (inFlightSearch.has(poolKey)) {
-            try {
-                pool = await inFlightSearch.get(poolKey);
-            } catch (err) {
-                return res.status(500).json({ error: 'Search failed: ' + err.message });
-            }
-        } else {
-            const searchPromise = runYtDlpSearch(sanitizedQuery, CONFIG.SEARCH_FETCH_TOTAL)
-                .then(({ items }) => {
-                    const trimmed = items.slice(0, CONFIG.SEARCH_MAX_TOTAL);
-                    searchCache.set(poolKey, trimmed);
-                    return trimmed;
-                });
-            inFlightSearch.set(poolKey, searchPromise);
-            try {
-                pool = await searchPromise;
-            } catch (err) {
-                console.error('Search error:', err);
-                return res.status(500).json({ error: 'Search failed: ' + err.message });
-            } finally {
-                inFlightSearch.delete(poolKey);
-            }
+    if (inFlightSearch.has(cacheKey)) {
+        try {
+            const r = await inFlightSearch.get(cacheKey);
+            return res.json(r);
+        } catch (err) {
+            return res.status(500).json({ error: 'Search failed: ' + err.message });
         }
     }
 
-    if (!pool || pool.length === 0) {
-        return res.status(404).json({ error: 'No results found. Try a different search term.' });
+    const searchPromise = runYtDlpSearch(sanitizedQuery, CONFIG.SEARCH_PAGE_SIZE, 0)
+        .then(({ items }) => {
+            if (items.length === 0) throw new Error('No results found. Try a different search term.');
+            const hasMore = items.length === CONFIG.SEARCH_PAGE_SIZE && CONFIG.SEARCH_PAGE_SIZE < CONFIG.SEARCH_MAX_TOTAL;
+            const response = {
+                isDirectLink: false,
+                query: sanitizedQuery,
+                results: items,
+                nextCursor: hasMore ? items.length : null,
+                hasMore,
+                maxTotal: CONFIG.SEARCH_MAX_TOTAL
+            };
+            searchCache.set(cacheKey, response);
+            return response;
+        });
+
+    inFlightSearch.set(cacheKey, searchPromise);
+    try {
+        const response = await searchPromise;
+        res.json(response);
+    } catch (err) {
+        console.error('Search error:', err);
+        res.status(500).json({ error: 'Search failed: ' + err.message });
+    } finally {
+        inFlightSearch.delete(cacheKey);
     }
-
-    const firstPage = pool.slice(0, CONFIG.SEARCH_PAGE_SIZE);
-    const hasMore = pool.length > firstPage.length;
-
-    res.json({
-        isDirectLink: false,
-        query: sanitizedQuery,
-        results: firstPage,
-        nextCursor: hasMore ? firstPage.length : null,
-        hasMore,
-        maxTotal: pool.length
-    });
 });
 
-// ===== 1b. SEARCH-MORE =====
+// ===== 1b. SEARCH-MORE (fetch next 16 with offset) =====
 app.post('/api/search-more', async (req, res) => {
     let { query, cursor } = req.body;
     if (!query || cursor == null) {
@@ -268,25 +288,52 @@ app.post('/api/search-more', async (req, res) => {
     if (!sanitizedQuery) return res.status(400).json({ error: 'Invalid query' });
 
     const offset = parseInt(cursor) || 0;
-    const poolKey = `pool_${sanitizedQuery.toLowerCase()}`;
-    const pool = searchCache.get(poolKey);
-
-    if (!pool) {
+    if (offset >= CONFIG.SEARCH_MAX_TOTAL) {
         return res.json({ results: [], hasMore: false, nextCursor: null });
     }
 
-    const nextSlice = pool.slice(offset, offset + CONFIG.SEARCH_PAGE_SIZE);
-    const newCursor = offset + nextSlice.length;
-    const hasMore = newCursor < pool.length;
+    const remaining = CONFIG.SEARCH_MAX_TOTAL - offset;
+    const pageSize = Math.min(CONFIG.SEARCH_PAGE_SIZE, remaining);
 
-    res.json({
-        results: nextSlice,
-        hasMore,
-        nextCursor: hasMore ? newCursor : null
-    });
+    const cacheKey = `search_${sanitizedQuery.toLowerCase()}_p${offset}`;
+    const cached = searchCache.get(cacheKey);
+    if (cached) return res.json(cached);
+
+    if (inFlightSearch.has(cacheKey)) {
+        try {
+            const r = await inFlightSearch.get(cacheKey);
+            return res.json(r);
+        } catch (err) {
+            return res.status(500).json({ error: 'Failed to load more results' });
+        }
+    }
+
+    const searchPromise = runYtDlpSearch(sanitizedQuery, pageSize, offset)
+        .then(({ items }) => {
+            const newCursor = offset + items.length;
+            const hasMore = items.length === pageSize && newCursor < CONFIG.SEARCH_MAX_TOTAL;
+            const response = {
+                results: items,
+                hasMore,
+                nextCursor: hasMore ? newCursor : null
+            };
+            searchCache.set(cacheKey, response);
+            return response;
+        });
+
+    inFlightSearch.set(cacheKey, searchPromise);
+    try {
+        const response = await searchPromise;
+        res.json(response);
+    } catch (err) {
+        console.error('Search-more error:', err);
+        res.status(500).json({ error: 'Failed to load more results' });
+    } finally {
+        inFlightSearch.delete(cacheKey);
+    }
 });
 
-// ===== 2. VIDEO INFO (in-flight deduplicated) =====
+// ===== 2. VIDEO INFO (real HD format mapping) =====
 app.post('/api/info', async (req, res) => {
     let { url } = req.body;
     if (!url) return res.status(400).json({ error: 'URL target is missing.' });
@@ -313,19 +360,15 @@ app.post('/api/info', async (req, res) => {
             '--dump-json',
             '--no-playlist',
             '--no-warnings',
-            '--socket-timeout', '15',
+            '--no-check-certificates',
+            '--socket-timeout', '10',
             '--retries', '1',
             '--extractor-retries', '1',
-            '--extractor-args', 'youtube:player_client=web_safari,ios'
+            '--geo-bypass'
         ];
 
-        const localCookiesPath = path.join(__dirname, 'cookies.txt');
-        if (fs.existsSync(localCookiesPath)) {
-            try {
-                const firstLine = fs.readFileSync(localCookiesPath, 'utf8').split('\n')[0];
-                if (firstLine.includes('Netscape')) infoArgs.push('--cookies', localCookiesPath);
-            } catch (e) {}
-        }
+        const validCookies = getValidCookiesPath();
+        if (validCookies) infoArgs.push('--cookies', validCookies);
 
         infoArgs.push(url);
         console.log('Info:', infoArgs.join(' '));
@@ -341,7 +384,7 @@ app.post('/api/info', async (req, res) => {
                 infoProcess.kill('SIGTERM');
                 reject(new Error('Loading video info is taking too long. Please try again.'));
             }
-        }, 45000);
+        }, CONFIG.INFO_TIMEOUT);
 
         infoProcess.stdout.on('data', d => stdoutData += d.toString());
         infoProcess.stderr.on('data', d => stderrData += d.toString());
@@ -386,8 +429,7 @@ app.post('/api/info', async (req, res) => {
                             return;
                         }
                         const score =
-                            (ext === 'mp4' ? 1000000 : 0) +
-                            (hasAudio ? 500000 : 0) +
+                            (f.vcodec && f.vcodec !== 'none' ? 1000 : 0) +
                             (f.tbr ? f.tbr * 10 : 0) +
                             (f.filesize || f.filesize_approx || 0);
 
@@ -402,18 +444,20 @@ app.post('/api/info', async (req, res) => {
                     }
                 });
 
+                // Build video formats — use real height constraint (not a specific format_id that could fall back)
                 const videoFormats = Array.from(videoByHeight.entries())
                     .sort((a, b) => b[0] - a[0])
                     .map(([height, f]) => ({
-                        formatId: f.format_id,
+                        formatId: `height:${height}`,   // special marker → server picks best video <= height + bestaudio
                         resolution: `${height}p`,
                         label: `${height}p (.${(f.ext || 'mp4').toLowerCase()})`,
                         displayType: `${height}p`,
                         displayFormat: 'Auto',
-                        ext: f.ext || 'mp4',
+                        ext: 'mp4',
                         isAudio: false,
                         category: 'video',
-                        bitrate: f.tbr || 0
+                        bitrate: f.tbr || 0,
+                        height
                     }));
 
                 const audioByBucket = new Map();
@@ -433,7 +477,7 @@ app.post('/api/info', async (req, res) => {
                     .map(f => {
                         const b = f._bucket;
                         return {
-                            formatId: f.format_id,
+                            formatId: 'audio:best',   // server picks bestaudio → mp3
                             resolution: 'Audio',
                             label: b ? `MP3 - ${b}kbps` : 'MP3 Audio',
                             displayType: b ? `MP3 ${b}kbps` : 'MP3 Audio',
@@ -493,7 +537,7 @@ app.post('/api/info', async (req, res) => {
     }
 });
 
-// ===== 3. DOWNLOAD =====
+// ===== 3. DOWNLOAD (real HD selection) =====
 app.get('/api/download', async (req, res) => {
     let { url, formatId, title, isAudio } = req.query;
     if (!url) return res.status(400).json({ error: 'URL is required' });
@@ -521,47 +565,68 @@ app.get('/api/download', async (req, res) => {
     const ext = isAudio === 'true' ? 'mp3' : 'mp4';
     const tempFilePath = path.join(os.tmpdir(), `savetube_${uniqueId}_${Date.now()}.${ext}`);
 
-    const formatInfo = { formatId, ext, filesize: 'Unknown', filesizeBytes: 0 };
     const videoTitle = title || 'Untitled Video';
 
     let downloadArgs = [];
+
+    // --- Audio branch ---
     if (isAudio === 'true') {
         downloadArgs = [
             '--config-locations', configPath,
-            '-f', 'bestaudio/best', '-x',
-            '--audio-format', 'mp3', '--audio-quality', '0',
-            '-o', tempFilePath, '--no-playlist', '--no-warnings',
-            '--progress', '--newline', '--no-part',
+            '-f', 'bestaudio/best',
+            '-x',
+            '--audio-format', 'mp3',
+            '--audio-quality', '0',
+            '-o', tempFilePath,
+            '--no-playlist',
+            '--no-warnings',
+            '--progress',
+            '--newline',
+            '--no-part',
             ...getSpeedArgs()
         ];
-    } else {
-        let formatSelection = formatId === 'best' || !formatId
-            ? 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best'
-            : `${formatId}+bestaudio/best`;
+    }
+    // --- Video branch: pick the REAL requested height ---
+    else {
+        let formatSelection;
+
+        if (!formatId || formatId === 'best') {
+            formatSelection = 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best';
+        } else if (formatId.startsWith('height:')) {
+            const targetHeight = parseInt(formatId.split(':')[1], 10) || 1080;
+            // Prefer: exact height, then <= height. Merge best audio for real HD.
+            formatSelection =
+                `bestvideo[height=${targetHeight}]+bestaudio/bestvideo[height<=${targetHeight}]+bestaudio/best[height<=${targetHeight}]/best`;
+        } else {
+            // Legacy/other format id (e.g. from "Others" tab) — use it, but ensure best audio
+            formatSelection = `${formatId}+bestaudio/best`;
+        }
+
         downloadArgs = [
             '--config-locations', configPath,
-            '-f', formatSelection, '--merge-output-format', 'mp4',
-            '-o', tempFilePath, '--no-playlist', '--no-warnings',
-            '--progress', '--newline', '--no-part',
-            ...getFragmentArgs(false), ...getSpeedArgs()
+            '-f', formatSelection,
+            '--merge-output-format', 'mp4',
+            '-o', tempFilePath,
+            '--no-playlist',
+            '--no-warnings',
+            '--progress',
+            '--newline',
+            '--no-part',
+            ...getFragmentArgs(false),
+            ...getSpeedArgs()
         ];
     }
 
-    const localCookiesPath = path.join(__dirname, 'cookies.txt');
-    if (fs.existsSync(localCookiesPath)) {
-        try {
-            const firstLine = fs.readFileSync(localCookiesPath, 'utf8').split('\n')[0];
-            if (firstLine.includes('Netscape')) downloadArgs.push('--cookies', localCookiesPath);
-        } catch (e) {}
-    }
+    const validCookies = getValidCookiesPath();
+    if (validCookies) downloadArgs.push('--cookies', validCookies);
 
     downloadArgs.push(url);
     console.log('Download:', downloadArgs.join(' '));
 
     const dbDownloadId = await logDownload(
         visitorId,
-        { title: videoTitle, url, format: formatInfo.ext, formatId, fileSize: formatInfo.filesize, fileSizeBytes: 0, status: 'processing' },
-        { format: formatInfo.ext, formatId, fileSize: formatInfo.filesize, fileSizeBytes: 0 },
+        { title: videoTitle, url, format: ext, formatId, fileSize: 'Unknown', fileSizeBytes: 0, status: 'processing' },
+        { format: ext, formatId, fileSize: 'Unknown', fileSizeBytes: 0 },
         clientInfo.device, clientInfo.location, clientInfo.ip
     );
 
@@ -804,7 +869,8 @@ async function startServer() {
         console.log(`KeviSaver running on port ${PORT}`);
         console.log(`📊 Database: ${connected ? 'Connected ✅' : 'Not connected ❌'}`);
         console.log(`⚡ aria2c: ${ARIA2C_AVAILABLE ? 'AVAILABLE (16 conn, 8 fragments)' : 'NOT FOUND'}`);
-        console.log(`🔍 Search fetch: ${CONFIG.SEARCH_FETCH_TOTAL}, page: ${CONFIG.SEARCH_PAGE_SIZE}`);
+        console.log(`🔍 Search page: ${CONFIG.SEARCH_PAGE_SIZE}, max: ${CONFIG.SEARCH_MAX_TOTAL}`);
+        console.log(`⏱️ Timeouts: info=${CONFIG.INFO_TIMEOUT / 1000}s, search=${CONFIG.SEARCH_TIMEOUT / 1000}s`);
     });
 }
 

@@ -107,7 +107,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const localSearchCache = new Map();
     const localInfoCache = new Map();
 
-    // In-flight lock + dedup for /api/info
     let infoLoadingLock = false;
     const inflightInfoRequests = new Map();
 
@@ -116,7 +115,7 @@ document.addEventListener('DOMContentLoaded', () => {
         cursor: null,
         hasMore: false,
         loading: false,
-        maxTotal: 60,
+        maxTotal: 64,
         seenIds: new Set()
     };
 
@@ -340,7 +339,7 @@ document.addEventListener('DOMContentLoaded', () => {
         searchState.query = data.query || null;
         searchState.cursor = data.nextCursor ?? null;
         searchState.hasMore = !!data.hasMore;
-        searchState.maxTotal = data.maxTotal || 60;
+        searchState.maxTotal = data.maxTotal || 64;
 
         if (!data.results || data.results.length === 0) {
             showError('No matches found for that query.');
@@ -486,7 +485,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // ============================================
-    // RENDER VIDEO METADATA (Clean 3-column table)
+    // RENDER VIDEO METADATA (real HD labels)
     // ============================================
     function renderVideoMetadata(data) {
         metaThumb.src = data.thumbnail || 'https://via.placeholder.com/320x180?text=No+Image';
@@ -593,7 +592,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         try {
-            const queryPath = `/api/download?url=${encodeURIComponent(targetUrl)}&formatId=${formatId}&title=${encodeURIComponent(fileTitle)}&isAudio=${isAudio}`;
+            const queryPath = `/api/download?url=${encodeURIComponent(targetUrl)}&formatId=${encodeURIComponent(formatId)}&title=${encodeURIComponent(fileTitle)}&isAudio=${isAudio}`;
             Swal.close();
 
             const a = document.createElement('a');
