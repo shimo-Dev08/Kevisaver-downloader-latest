@@ -4,13 +4,18 @@ const mysql = require('mysql2/promise');
 const dbConfig = {
     host: process.env.DB_HOST || 'localhost',
     user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || 'rukundoshimokevin',
+    password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'kevisaver',
     port: process.env.DB_PORT || 3306,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
-    charset: 'utf8mb4'
+    charset: 'utf8mb4',
+    connectTimeout: 20000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10000,
+    decimalNumbers: true,
+    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined
 };
 
 // Create connection pool
@@ -22,7 +27,7 @@ const pool = mysql.createPool(dbConfig);
 async function testConnection() {
     try {
         const connection = await pool.getConnection();
-        console.log('✅ MySQL database connected successfully!');
+        console.log(`✅ MySQL database connected successfully! (${process.env.DB_HOST || 'localhost'}:${process.env.DB_PORT || 3306}/${process.env.DB_NAME || 'kevisaver'})`);
         connection.release();
         return true;
     } catch (error) {
@@ -38,24 +43,20 @@ async function getOrCreateVisitor(visitorData) {
     const { device, ip, city, district, country, browser, os, userAgent } = visitorData;
 
     try {
-        // Check if visitor exists
         const [rows] = await pool.query(
             'SELECT id, total_visits FROM visitors WHERE ip_address = ? AND device = ?',
             [ip, device]
         );
 
         if (rows.length > 0) {
-            // Update existing visitor
             const visitorId = rows[0].id;
             await pool.query(
                 'UPDATE visitors SET last_visit = NOW(), total_visits = total_visits + 1 WHERE id = ?',
                 [visitorId]
             );
 
-            // Increment today's total_visitors counter
             await updateDailyStats('total_visitors', 1);
 
-            // Log activity
             await logActivity(
                 'info',
                 `Visitor returned: ${device} from ${city}, ${country}`,
@@ -64,7 +65,6 @@ async function getOrCreateVisitor(visitorData) {
 
             return visitorId;
         } else {
-            // Create new visitor
             const [result] = await pool.query(
                 `INSERT INTO visitors (device, ip_address, city, district, country, browser, os, user_agent, first_visit, last_visit)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
@@ -73,11 +73,9 @@ async function getOrCreateVisitor(visitorData) {
 
             const visitorId = result.insertId;
 
-            // Increment both total and unique visitor counters for today
             await updateDailyStats('total_visitors', 1);
             await updateDailyStats('unique_visitors', 1);
 
-            // Log activity
             await logActivity(
                 'info',
                 `New visitor from ${city}, ${country} using ${device}`,
@@ -119,7 +117,6 @@ async function logDownload(visitorId, videoData, formatData, device, location, i
             [visitorId, title, url, format, formatId, fileSize, fileSizeBytes, status, device, location, ip]
         );
 
-        // Update visitor download count
         if (visitorId) {
             await pool.query(
                 'UPDATE visitors SET downloads_count = downloads_count + 1 WHERE id = ?',
@@ -127,13 +124,10 @@ async function logDownload(visitorId, videoData, formatData, device, location, i
             );
         }
 
-        // Update platform stats
         await updatePlatformStats(url, title);
 
-        // Update daily stats (total only at start; success/fail updated on completion)
         await updateDailyStats('total_downloads', 1);
 
-        // Log activity
         await logActivity(
             status === 'completed' ? 'info' : status === 'failed' ? 'error' : 'info',
             `Download ${status}: ${title} (${fileSize}) by ${device} from ${location}`,
@@ -164,11 +158,9 @@ async function updatePlatformStats(url, title) {
             [platform]
         );
 
-        // Update platform daily stats
         const platformColumn = platform.toLowerCase() + '_downloads';
         await updateDailyStats(platformColumn, 1);
 
-        // Recalculate percentages
         await recalculatePlatformPercentages();
     } catch (error) {
         console.error('Error updating platform stats:', error);
@@ -196,7 +188,6 @@ async function updateDailyStats(column, increment) {
     try {
         const today = new Date().toISOString().split('T')[0];
 
-        // Whitelist allowed columns to prevent SQL injection
         const allowedColumns = [
             'total_visitors', 'unique_visitors', 'total_downloads',
             'successful_downloads', 'failed_downloads',
@@ -208,7 +199,6 @@ async function updateDailyStats(column, increment) {
             return;
         }
 
-        // Check if record exists for today
         const [rows] = await pool.query('SELECT id FROM daily_stats WHERE date = ?', [today]);
 
         if (rows.length > 0) {
@@ -326,10 +316,6 @@ async function getDailyStats(days = 30) {
              ORDER BY date ASC`,
             [days]
         );
-        console.log(`📊 Retrieved ${rows.length} daily stats records from database`);
-        if (rows.length > 0) {
-            console.log('📊 First record:', rows[0]);
-        }
         return rows;
     } catch (error) {
         console.error('Error getting daily stats:', error);
@@ -465,7 +451,6 @@ async function updateDownloadStatus(downloadId, status, errorMessage = null) {
             [status, errorMessage, downloadId]
         );
 
-        // Increment success/fail counters exactly once when status finalizes
         if (status === 'completed') {
             await updateDailyStats('successful_downloads', 1);
         } else if (status === 'failed') {
@@ -495,7 +480,6 @@ module.exports = {
     getDailyStats,
     updatePlatformStats,
     updateDailyStats,
-    // Message functions
     saveMessage,
     getMessages,
     getUnreadMessagesCount,
