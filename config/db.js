@@ -1,12 +1,50 @@
 const mysql = require('mysql2/promise');
+const fs = require('fs');
+const path = require('path');
 
-// Database configuration
+// ============================================
+// SSL / CA CERTIFICATE LOADER
+// ============================================
+function buildSslConfig() {
+    if (process.env.DB_SSL !== 'true') return undefined;
+
+    // 1) Prefer env var (ideal for Railway / cloud)
+    if (process.env.DB_CA_CERT && process.env.DB_CA_CERT.trim().length > 0) {
+        return {
+            rejectUnauthorized: true,
+            ca: process.env.DB_CA_CERT.replace(/\\n/g, '\n')
+        };
+    }
+
+    // 2) Fallback to ca.pem file in project root
+    const caPath = path.join(__dirname, '..', 'ca.pem');
+    if (fs.existsSync(caPath)) {
+        try {
+            return {
+                rejectUnauthorized: true,
+                ca: fs.readFileSync(caPath, 'utf8')
+            };
+        } catch (err) {
+            console.warn('⚠️ Could not read ca.pem, falling back to rejectUnauthorized:false:', err.message);
+        }
+    }
+
+    // 3) Last resort — still encrypted, but does not verify Aiven's CA
+    console.warn('⚠️ DB_SSL=true but no CA cert found — using rejectUnauthorized:false');
+    return { rejectUnauthorized: false };
+}
+
+const sslConfig = buildSslConfig();
+
+// ============================================
+// DATABASE CONFIG
+// ============================================
 const dbConfig = {
     host: process.env.DB_HOST || 'localhost',
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'kevisaver',
-    port: process.env.DB_PORT || 3306,
+    port: parseInt(process.env.DB_PORT, 10) || 3306,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
@@ -15,7 +53,7 @@ const dbConfig = {
     enableKeepAlive: true,
     keepAliveInitialDelay: 10000,
     decimalNumbers: true,
-    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined
+    ssl: sslConfig
 };
 
 // Create connection pool
@@ -27,11 +65,13 @@ const pool = mysql.createPool(dbConfig);
 async function testConnection() {
     try {
         const connection = await pool.getConnection();
-        console.log(`✅ MySQL database connected successfully! (${process.env.DB_HOST || 'localhost'}:${process.env.DB_PORT || 3306}/${process.env.DB_NAME || 'kevisaver'})`);
+        await connection.query('SELECT 1');
+        console.log(`✅ MySQL database connected successfully! (${dbConfig.host}:${dbConfig.port}/${dbConfig.database})`);
+        console.log(`🔒 SSL: ${sslConfig ? (sslConfig.ca ? 'enabled (CA verified)' : 'enabled (no CA verification)') : 'disabled'}`);
         connection.release();
         return true;
     } catch (error) {
-        console.error('❌ MySQL connection failed:', error.message);
+        console.error('❌ MySQL connection failed:', error.code || '', error.message || error);
         return false;
     }
 }
