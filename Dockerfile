@@ -1,7 +1,8 @@
 FROM node:22-bookworm-slim
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends aria2 ffmpeg curl ca-certificates && \
+    apt-get install -y --no-install-recommends \
+    aria2 ffmpeg curl ca-certificates python3 && \
     curl -L -o /usr/local/bin/yt-dlp \
       https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp && \
     chmod +rx /usr/local/bin/yt-dlp && \
