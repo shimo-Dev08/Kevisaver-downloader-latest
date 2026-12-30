@@ -22,14 +22,15 @@ const CONFIG = {
     DOWNLOAD_TIMEOUT: 600000,
     TEMP_CLEANUP_INTERVAL: 3600000,
     MAX_CONCURRENT_DOWNLOADS: 3,
-    SEARCH_PAGE_SIZE: 16,       // 16 per page
-    SEARCH_MAX_TOTAL: 64,       // up to 64 via infinite scroll
-    INFO_TIMEOUT: 25000,
-    SEARCH_TIMEOUT: 40000,      // 40s per page fetch
+    SEARCH_PAGE_SIZE: 16,
+    SEARCH_MAX_TOTAL: 64,
+    INFO_TIMEOUT: 30000,
+    SEARCH_TIMEOUT: 40000,
 };
 
 const ytDlpBinary = 'yt-dlp';
 const configPath = path.join(__dirname, 'yt-dlp.conf');
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 function detectAria2c() {
     try {
@@ -93,11 +94,14 @@ function cleanupTempFiles() {
         const files = fs.readdirSync(tmpDir);
         const now = Date.now();
         files.forEach(file => {
-            if (file.startsWith('savetube_')) {
+            if (file.startsWith('savetube_') || file === 'render_cookies.txt') {
                 const filePath = path.join(tmpDir, file);
                 try {
                     const stats = fs.statSync(filePath);
-                    if (now - stats.mtimeMs > 3600000) fs.unlinkSync(filePath);
+                    if (file === 'render_cookies.txt' || now - stats.mtimeMs > 3600000) {
+                        if (file === 'render_cookies.txt') return; // keep rendered cookies
+                        fs.unlinkSync(filePath);
+                    }
                 } catch (err) {}
             }
         });
@@ -118,30 +122,69 @@ function getFragmentArgs(isAudio) {
     return ['-N', '8'];
 }
 
+/**
+ * Resolves a valid Netscape cookies.txt path from:
+ *  1) YTDLP_COOKIES_FILE env var
+ *  2) Render Secret File (/etc/secrets/cookies.txt)
+ *  3) Project root cookies.txt
+ *  4) YTDLP_COOKIES_BASE64 env var (decoded to tmp)
+ */
 function getValidCookiesPath() {
-    const localCookiesPath = path.join(__dirname, 'cookies.txt');
-    if (!fs.existsSync(localCookiesPath)) return null;
-    try {
-        const stat = fs.statSync(localCookiesPath);
-        const ageHours = (Date.now() - stat.mtimeMs) / 3600000;
-        if (ageHours > 48) {
-            console.warn(`⚠️ cookies.txt is ${ageHours.toFixed(1)}h old — skipping to avoid hangs`);
-            return null;
+    // 4) Base64 env var fallback (write once to /tmp)
+    const tmpCookiePath = path.join(os.tmpdir(), 'render_cookies.txt');
+    if (process.env.YTDLP_COOKIES_BASE64 && process.env.YTDLP_COOKIES_BASE64.trim().length > 0) {
+        try {
+            if (!fs.existsSync(tmpCookiePath)) {
+                const decoded = Buffer.from(process.env.YTDLP_COOKIES_BASE64, 'base64').toString('utf8');
+                if (decoded.includes('Netscape') || decoded.includes('HTTP Cookie File')) {
+                    fs.writeFileSync(tmpCookiePath, decoded, { mode: 0o600 });
+                    console.log('🍪 Cookies written from YTDLP_COOKIES_BASE64 to', tmpCookiePath);
+                } else {
+                    console.warn('⚠️ YTDLP_COOKIES_BASE64 decoded content is not Netscape format');
+                }
+            }
+            if (fs.existsSync(tmpCookiePath)) return tmpCookiePath;
+        } catch (e) {
+            console.warn('⚠️ Failed to decode YTDLP_COOKIES_BASE64:', e.message);
         }
-        const firstLine = fs.readFileSync(localCookiesPath, 'utf8').split('\n')[0];
-        if (!firstLine.includes('Netscape')) {
-            console.warn('⚠️ cookies.txt not Netscape format — skipping');
-            return null;
-        }
-        return localCookiesPath;
-    } catch (e) {
-        return null;
     }
+
+    const candidates = [
+        process.env.YTDLP_COOKIES_FILE,
+        '/etc/secrets/cookies.txt',
+        path.join(__dirname, 'cookies.txt')
+    ].filter(Boolean);
+
+    for (const candidate of candidates) {
+        if (!fs.existsSync(candidate)) continue;
+        try {
+            const content = fs.readFileSync(candidate, 'utf8');
+            const firstLine = content.split('\n')[0] || '';
+            if (!firstLine.includes('Netscape') && !firstLine.includes('HTTP Cookie File')) {
+                console.warn(`⚠️ Cookies file ${candidate} is not Netscape format — skipping`);
+                continue;
+            }
+            // Only apply age check for local root cookies.txt, not Render secrets
+            if (candidate === path.join(__dirname, 'cookies.txt')) {
+                const stat = fs.statSync(candidate);
+                const ageHours = (Date.now() - stat.mtimeMs) / 3600000;
+                if (ageHours > 72) {
+                    console.warn(`⚠️ Local cookies.txt is ${ageHours.toFixed(1)}h old — skipping`);
+                    continue;
+                }
+            }
+            console.log('🍪 Using cookies from:', candidate);
+            return candidate;
+        } catch (e) {
+            console.warn(`⚠️ Could not read ${candidate}:`, e.message);
+        }
+    }
+    return null;
 }
 
 setInterval(cleanupTempFiles, CONFIG.TEMP_CLEANUP_INTERVAL);
 
-// ===== SEARCH RUNNER (with offset support) =====
+// ===== SEARCH RUNNER =====
 function runYtDlpSearch(query, count, startIndex = 0) {
     return new Promise((resolve, reject) => {
         const sanitized = query.replace(/[^a-zA-Z0-9\s\-_]/g, '').trim();
@@ -159,8 +202,12 @@ function runYtDlpSearch(query, count, startIndex = 0) {
             '--socket-timeout', '10',
             '--retries', '1',
             '--extractor-retries', '1',
-            '--geo-bypass'
+            '--geo-bypass',
+            '--user-agent', BROWSER_UA
         ];
+
+        const validCookies = getValidCookiesPath();
+        if (validCookies) searchArgs.push('--cookies', validCookies);
 
         console.log('🔍 Search:', searchArgs.join(' '));
 
@@ -212,7 +259,7 @@ function runYtDlpSearch(query, count, startIndex = 0) {
     });
 }
 
-// ===== 1. SEARCH (16 per page) =====
+// ===== 1. SEARCH =====
 app.post('/api/search', async (req, res) => {
     let { url } = req.body;
     if (!url || url.trim() === "") {
@@ -277,7 +324,7 @@ app.post('/api/search', async (req, res) => {
     }
 });
 
-// ===== 1b. SEARCH-MORE (fetch next 16 with offset) =====
+// ===== 1b. SEARCH-MORE =====
 app.post('/api/search-more', async (req, res) => {
     let { query, cursor } = req.body;
     if (!query || cursor == null) {
@@ -333,7 +380,7 @@ app.post('/api/search-more', async (req, res) => {
     }
 });
 
-// ===== 2. VIDEO INFO (real HD format mapping) =====
+// ===== 2. VIDEO INFO =====
 app.post('/api/info', async (req, res) => {
     let { url } = req.body;
     if (!url) return res.status(400).json({ error: 'URL target is missing.' });
@@ -364,7 +411,8 @@ app.post('/api/info', async (req, res) => {
             '--socket-timeout', '10',
             '--retries', '1',
             '--extractor-retries', '1',
-            '--geo-bypass'
+            '--geo-bypass',
+            '--user-agent', BROWSER_UA
         ];
 
         const validCookies = getValidCookiesPath();
@@ -444,11 +492,10 @@ app.post('/api/info', async (req, res) => {
                     }
                 });
 
-                // Build video formats — use real height constraint (not a specific format_id that could fall back)
                 const videoFormats = Array.from(videoByHeight.entries())
                     .sort((a, b) => b[0] - a[0])
                     .map(([height, f]) => ({
-                        formatId: `height:${height}`,   // special marker → server picks best video <= height + bestaudio
+                        formatId: `height:${height}`,
                         resolution: `${height}p`,
                         label: `${height}p (.${(f.ext || 'mp4').toLowerCase()})`,
                         displayType: `${height}p`,
@@ -477,7 +524,7 @@ app.post('/api/info', async (req, res) => {
                     .map(f => {
                         const b = f._bucket;
                         return {
-                            formatId: 'audio:best',   // server picks bestaudio → mp3
+                            formatId: 'audio:best',
                             resolution: 'Audio',
                             label: b ? `MP3 - ${b}kbps` : 'MP3 Audio',
                             displayType: b ? `MP3 ${b}kbps` : 'MP3 Audio',
@@ -537,7 +584,7 @@ app.post('/api/info', async (req, res) => {
     }
 });
 
-// ===== 3. DOWNLOAD (real HD selection) =====
+// ===== 3. DOWNLOAD =====
 app.get('/api/download', async (req, res) => {
     let { url, formatId, title, isAudio } = req.query;
     if (!url) return res.status(400).json({ error: 'URL is required' });
@@ -569,7 +616,6 @@ app.get('/api/download', async (req, res) => {
 
     let downloadArgs = [];
 
-    // --- Audio branch ---
     if (isAudio === 'true') {
         downloadArgs = [
             '--config-locations', configPath,
@@ -583,22 +629,19 @@ app.get('/api/download', async (req, res) => {
             '--progress',
             '--newline',
             '--no-part',
+            '--user-agent', BROWSER_UA,
             ...getSpeedArgs()
         ];
-    }
-    // --- Video branch: pick the REAL requested height ---
-    else {
+    } else {
         let formatSelection;
 
         if (!formatId || formatId === 'best') {
             formatSelection = 'bestvideo[height<=1080]+bestaudio/best[height<=1080]/best';
         } else if (formatId.startsWith('height:')) {
             const targetHeight = parseInt(formatId.split(':')[1], 10) || 1080;
-            // Prefer: exact height, then <= height. Merge best audio for real HD.
             formatSelection =
                 `bestvideo[height=${targetHeight}]+bestaudio/bestvideo[height<=${targetHeight}]+bestaudio/best[height<=${targetHeight}]/best`;
         } else {
-            // Legacy/other format id (e.g. from "Others" tab) — use it, but ensure best audio
             formatSelection = `${formatId}+bestaudio/best`;
         }
 
@@ -612,6 +655,7 @@ app.get('/api/download', async (req, res) => {
             '--progress',
             '--newline',
             '--no-part',
+            '--user-agent', BROWSER_UA,
             ...getFragmentArgs(false),
             ...getSpeedArgs()
         ];
@@ -735,7 +779,7 @@ app.get('/api/suggestions', async (req, res) => {
             const tid = setTimeout(() => controller.abort(), 5000);
             const r = await fetch(source.url, {
                 signal: controller.signal,
-                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' }
+                headers: { 'User-Agent': BROWSER_UA }
             });
             clearTimeout(tid);
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -763,7 +807,9 @@ app.get('/api/health', async (req, res) => {
             database: dbStatus.connected ? 'connected' : 'disconnected',
             activeDownloads: activeDownloads.size,
             configExists: fs.existsSync(configPath),
-            aria2c: ARIA2C_AVAILABLE, stats
+            aria2c: ARIA2C_AVAILABLE,
+            cookies: !!getValidCookiesPath(),
+            stats
         });
     } catch (error) {
         res.status(500).json({ status: 'error', database: 'disconnected', error: error.message });
@@ -865,10 +911,12 @@ process.on('SIGINT', () => { cleanupTempFiles(); db.pool.end(); process.exit(0);
 
 async function startServer() {
     const connected = await db.testConnection();
+    const cookiesPath = getValidCookiesPath();
     app.listen(PORT, () => {
         console.log(`KeviSaver running on port ${PORT}`);
         console.log(`📊 Database: ${connected ? 'Connected ✅' : 'Not connected ❌'}`);
         console.log(`⚡ aria2c: ${ARIA2C_AVAILABLE ? 'AVAILABLE (16 conn, 8 fragments)' : 'NOT FOUND'}`);
+        console.log(`🍪 Cookies: ${cookiesPath ? 'LOADED (' + cookiesPath + ')' : 'NOT FOUND'}`);
         console.log(`🔍 Search page: ${CONFIG.SEARCH_PAGE_SIZE}, max: ${CONFIG.SEARCH_MAX_TOTAL}`);
         console.log(`⏱️ Timeouts: info=${CONFIG.INFO_TIMEOUT / 1000}s, search=${CONFIG.SEARCH_TIMEOUT / 1000}s`);
     });
