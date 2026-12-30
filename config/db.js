@@ -8,7 +8,7 @@ const path = require('path');
 function buildSslConfig() {
     if (process.env.DB_SSL !== 'true') return undefined;
 
-    // 1) Prefer env var (ideal for Railway / cloud)
+    // 1) Prefer env var (ideal for Render / cloud)
     if (process.env.DB_CA_CERT && process.env.DB_CA_CERT.trim().length > 0) {
         return {
             rejectUnauthorized: true,
@@ -29,7 +29,7 @@ function buildSslConfig() {
         }
     }
 
-    // 3) Last resort — still encrypted, but does not verify Aiven's CA
+    // 3) Last resort — encrypted, but does not verify Aiven's CA
     console.warn('⚠️ DB_SSL=true but no CA cert found — using rejectUnauthorized:false');
     return { rejectUnauthorized: false };
 }
@@ -165,7 +165,6 @@ async function logDownload(visitorId, videoData, formatData, device, location, i
         }
 
         await updatePlatformStats(url, title);
-
         await updateDailyStats('total_downloads', 1);
 
         await logActivity(
@@ -200,7 +199,6 @@ async function updatePlatformStats(url, title) {
 
         const platformColumn = platform.toLowerCase() + '_downloads';
         await updateDailyStats(platformColumn, 1);
-
         await recalculatePlatformPercentages();
     } catch (error) {
         console.error('Error updating platform stats:', error);
@@ -211,7 +209,6 @@ async function recalculatePlatformPercentages() {
     try {
         const [rows] = await pool.query('SELECT SUM(downloads_count) as total FROM platform_stats');
         const total = rows[0].total || 1;
-
         await pool.query(
             'UPDATE platform_stats SET percentage = ROUND((downloads_count / ?) * 100, 2)',
             [total]
@@ -324,10 +321,7 @@ async function getPlatformStats() {
 
 async function getTopVideos(limit = 10) {
     try {
-        const [rows] = await pool.query(
-            'SELECT * FROM top_videos LIMIT ?',
-            [limit]
-        );
+        const [rows] = await pool.query('SELECT * FROM top_videos LIMIT ?', [limit]);
         return rows;
     } catch (error) {
         console.error('Error getting top videos:', error);
@@ -337,10 +331,7 @@ async function getTopVideos(limit = 10) {
 
 async function getRecentActivity(limit = 50) {
     try {
-        const [rows] = await pool.query(
-            'SELECT * FROM recent_activity LIMIT ?',
-            [limit]
-        );
+        const [rows] = await pool.query('SELECT * FROM recent_activity LIMIT ?', [limit]);
         return rows;
     } catch (error) {
         console.error('Error getting recent activity:', error);
@@ -392,9 +383,7 @@ async function saveMessage(messageData) {
 async function getMessages(limit = 20, offset = 0) {
     try {
         const [rows] = await pool.query(
-            `SELECT * FROM messages
-             ORDER BY created_at DESC
-             LIMIT ? OFFSET ?`,
+            `SELECT * FROM messages ORDER BY created_at DESC LIMIT ? OFFSET ?`,
             [limit, offset]
         );
         return rows;
@@ -406,9 +395,7 @@ async function getMessages(limit = 20, offset = 0) {
 
 async function getUnreadMessagesCount() {
     try {
-        const [rows] = await pool.query(
-            'SELECT COUNT(*) as count FROM messages WHERE status = "unread"'
-        );
+        const [rows] = await pool.query('SELECT COUNT(*) as count FROM messages WHERE status = "unread"');
         return rows[0].count || 0;
     } catch (error) {
         console.error('Error getting unread messages count:', error);
@@ -419,15 +406,8 @@ async function getUnreadMessagesCount() {
 async function getMessageById(id) {
     try {
         const messageId = parseInt(id);
-        if (isNaN(messageId) || messageId <= 0) {
-            console.error('Invalid message ID:', id);
-            return null;
-        }
-
-        const [rows] = await pool.query(
-            'SELECT * FROM messages WHERE id = ?',
-            [messageId]
-        );
+        if (isNaN(messageId) || messageId <= 0) return null;
+        const [rows] = await pool.query('SELECT * FROM messages WHERE id = ?', [messageId]);
         return rows[0] || null;
     } catch (error) {
         console.error('Error getting message:', error);
@@ -437,10 +417,7 @@ async function getMessageById(id) {
 
 async function markMessageAsRead(id) {
     try {
-        await pool.query(
-            'UPDATE messages SET status = "read", read_at = NOW() WHERE id = ?',
-            [id]
-        );
+        await pool.query('UPDATE messages SET status = "read", read_at = NOW() WHERE id = ?', [id]);
         return true;
     } catch (error) {
         console.error('Error marking message as read:', error);
@@ -450,10 +427,7 @@ async function markMessageAsRead(id) {
 
 async function markMessageAsReplied(id) {
     try {
-        await pool.query(
-            'UPDATE messages SET status = "replied", replied_at = NOW() WHERE id = ?',
-            [id]
-        );
+        await pool.query('UPDATE messages SET status = "replied", replied_at = NOW() WHERE id = ?', [id]);
         return true;
     } catch (error) {
         console.error('Error marking message as replied:', error);
